@@ -39,9 +39,20 @@ key เก็บใน Android Keystore ผ่าน flutter_secure_storage ส�
 dart run tool/engine_test.dart $(which ffmpeg)   # ffmpeg ต้องมี libass, libx264 และ zscale
 ```
 
+## กุญแจเซ็นแอป
+
+วาง `upload-keystore.jks` กับ `key.properties` ใน `mobile/android/` แล้วรัน `build-apk.sh` ตามปกติ ถ้าไม่มีจะเซ็นด้วยกุญแจ debug
+ห้าม commit สองไฟล์นี้ (`.gitignore` กันไว้แล้ว) และเก็บสำรองไว้: ถ้าหายจะอัปเดตแอปเดิมไม่ได้
+
+ให้ GitHub Actions เซ็นด้วยกุญแจเดียวกัน: Settings > Secrets and variables > Actions เพิ่ม
+
+- `ANDROID_KEYSTORE_BASE64` จาก `base64 -i upload-keystore.jks | pbcopy`
+- `ANDROID_KEY_PASSWORD` ค่า `storePassword` ใน `key.properties`
+
+แอปที่เคยติดตั้งด้วยกุญแจอื่นต้องถอนก่อนหนึ่งครั้ง บันทึกคลิปลงอัลบั้มก่อนถอน
+
 ## ก่อนเผยแพร่
 
-- APK จากสคริปต์เซ็นด้วยกุญแจ debug ใช้ทดสอบเอง ถ้าจะลง Play Store ต้องตั้ง keystore ของคุณ
 - แพ็กเกจ `ffmpeg_kit_flutter_new` แบบ full-gpl มี x264 ซึ่งเป็น GPL การแจกแอปต่อสาธารณะมีเงื่อนไขเรื่องเปิดซอร์ส ตรวจกับผู้รู้ก่อนถ้าจะขายแบบปิดซอร์ส
 - รายการคำเสี่ยงช่วยเตือนเท่านั้น ไม่ได้รับรองว่าคลิปผ่านกฎของแพลตฟอร์ม
 

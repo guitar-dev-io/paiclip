@@ -6,6 +6,9 @@ command -v flutter >/dev/null || { echo "ยังไม่พบคำสั่
 echo "1/4 เติมไฟล์โครง Android ที่ขาด"
 flutter create --platforms=android --org com.paiclip --project-name paiclip . >/dev/null
 rm -f test/widget_test.dart
+G=android/app/build.gradle.kts
+perl tool/signing.pl "$G" > "$G.new" && mv "$G.new" "$G"
+[ -f android/key.properties ] && echo "    เซ็นด้วยกุญแจใน android/key.properties" || echo "    ไม่พบ android/key.properties จึงเซ็นด้วยกุญแจ debug"
 echo "2/4 ดาวน์โหลดแพ็กเกจ"
 flutter pub get
 echo "3/4 ตรวจและสร้าง APK"
