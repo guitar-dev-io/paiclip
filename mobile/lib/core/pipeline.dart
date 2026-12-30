@@ -212,6 +212,14 @@ class Pipeline {
   }
 }
 
+// งานใน isolate ต้องอยู่นอกคลาส: closure ในเมธอดจะพ่วง this ไปถึง Host ซึ่งมี Future ที่ส่งข้าม isolate ไม่ได้
+Future<double> _trim(String f) => Isolate.run(() => trimRaw(f));
+
+Future<(List<(double, double)>, List<Uint8List>)> _segments(String f) => Isolate.run(() {
+      final x = readRaw(f), g = speechSegments(x);
+      return (g, [for (final (a, b) in g) smallWav(x, a, b)]);
+    });
+
 class _Task {
   final Pipeline p;
   final String id;
@@ -285,10 +293,7 @@ class _Task {
       final s = src[i];
       if (s.image || !s.audio || s.role == 'broll') continue;
       final f = await p.media.raw(s.path);
-      final (a, w) = await Isolate.run(() {
-        final x = readRaw(f), g = speechSegments(x);
-        return (g, [for (final (a, b) in g) smallWav(x, a, b)]);
-      });
+      final (a, w) = await _segments(f);
       File(f).deleteSync();
       segs.addAll([for (final (x, y) in a) (i, x, y)]);
       wavs.addAll(w);
@@ -322,7 +327,7 @@ class _Task {
       final out = <(String, double)>[];
       for (var i = 0; i < lines.length; i++) {
         final f = await p.media.raw('$rec/${n}_$i.m4a');
-        out.add((f, await Isolate.run(() => trimRaw(f))));
+        out.add((f, await _trim(f)));
       }
       return Voices(out);
     }
@@ -351,7 +356,7 @@ class _Task {
           for (final f in files)
             await () async {
               final r = await p.media.raw(f, tempo: tempo);
-              return (r, await Isolate.run(() => trimRaw(r)));
+              return (r, await _trim(r));
             }()
         ];
     final speed = (cfg['speed'] as num).toDouble();

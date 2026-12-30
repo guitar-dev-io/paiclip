@@ -360,6 +360,9 @@ class Voices {
   const Voices([this.lines, this.dub]);
 }
 
+// อยู่นอกคลาสเพื่อไม่ให้ closure พ่วง stop และ progress ไปด้วย
+Future<double> _mix(MixJob job) => Isolate.run(() => mixAudio(job));
+
 class Renderer {
   final Media media;
   final Thai th;
@@ -417,7 +420,7 @@ class Renderer {
         }
       }
       final job = MixJob((dur * sr).round(), voice, bed, mode == 'original', mus, (cfg['music_vol'] as num).toDouble(), fx, vol, '$work/mix.wav');
-      final peak = await Isolate.run(() => mixAudio(job));
+      final peak = await _mix(job);
       if (stop()) throw Canceled();
 
       final hq = cfg['mode'] == 'hq', at = (dur - endSecs).toStringAsFixed(3), pre = pic ? '[v0]' : '';
