@@ -202,7 +202,7 @@ Future<T?> sheet<T>(BuildContext context, String title, List<Widget> Function(Bu
       ),
     );
 
-Future<bool> confirm(BuildContext context, String title, String ok, [String? detail]) async =>
+Future<bool> confirm(BuildContext context, String title, String ok, [String? detail, String no = 'ไม่ลบ']) async =>
     await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -211,7 +211,7 @@ Future<bool> confirm(BuildContext context, String title, String ok, [String? det
         title: Text(title, style: h2),
         content: detail == null ? null : Text(detail),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('ไม่ลบ')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(no)),
           FilledButton(onPressed: () => Navigator.pop(c, true), style: FilledButton.styleFrom(backgroundColor: red), child: Text(ok)),
         ],
       ),

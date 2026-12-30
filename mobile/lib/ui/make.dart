@@ -8,6 +8,7 @@ import '../core/ai.dart';
 import '../core/ff.dart';
 import '../core/models.dart';
 import '../state.dart';
+import 'edit.dart';
 import 'kit.dart';
 
 const modes = {'voice': ('รีวิวพากย์เสียง', 'จังหวะกลางๆ'), 'fast': ('ตัดเร็ว', 'เปลี่ยนภาพทุกราว 1 วิ'), 'multi': ('หลายคลิป หลายมุม', 'วิดีโอชุดเดียว'), 'hq': ('ภาพสวย จังหวะช้า', 'ไฟล์คมชัดกว่า')};
@@ -17,9 +18,7 @@ const voices = {
 };
 const roles = {'auto': 'AI เลือก', 'main': 'คลิปหลัก', 'broll': 'ภาพเสริม'};
 const sfxNames = {'none': 'ไม่ใส่', 'light': 'เบาๆ', 'full': 'จัดเต็ม'};
-const gradeNames = {'none': 'สีเดิม', 'bright': 'สว่างขึ้น', 'clean': 'สะอาดตา', 'warm': 'อุ่น', 'vivid': 'สีสด'};
 const fitNames = {'auto': ('อัตโนมัติ', 'แนวตั้งเต็มจอ แนวนอนเบลอขอบ'), 'cover': ('เต็มจอ', 'ครอปด้านข้าง'), 'blur': ('เห็นครบ', 'เบลอพื้นที่ว่าง')};
-const cutNames = {'cut': 'ตัดตรง', 'flash': 'แฟลชขาว', 'dip': 'จางจากดำ'};
 
 String themeName(J c) => c['theme'] == 'auto' ? 'เลือกให้ตามสินค้า' : lookOf(c['theme']).name;
 String musicName(J c) => c['music'] == 'auto' ? 'เลือกให้ตามลุค' : c['music'] == 'none' ? 'ไม่มีเพลง' : tracks[c['music']] ?? app.db.get('track', c['music'])?['name'] ?? 'เลือกให้ตามลุค';
@@ -53,12 +52,13 @@ class MakePage extends StatelessWidget {
           _Step(value: c['count'], min: 1, max: c['voice'] == 'original' ? 1 : 8, step: 1, unit: 'คลิป', onChanged: (v) => app.set('count', v)),
         ]),
       ]),
+      Panel(title: 'สไตล์ตัดต่อ', children: [PresetRow(c, onPick: (x) { app.cfg.addAll(x); app.save(); })]),
       Panel(children: [
         _Row('ลุค', themeName(c), () => _look(context)),
         _Row('เสียงพูด', voiceName(c), () => _voice(context)),
         _Row('เพลงและเอฟเฟกต์', '${musicName(c)}, เอฟเฟกต์${sfxNames[c['sfx']]}', () => _music(context)),
         _Row('ข้อความบนคลิป', [for (final (k, n) in const [('head', 'พาดหัว'), ('subs', 'ซับ'), ('labels', 'ป้ายจุดเด่น'), ('price_tag', 'ป้ายราคา')]) if (c[k] == true) n].join(', '), () => _text(context)),
-        _Row('ภาพ', '${gradeNames[c['grade']]}, ${cutNames[c['transition']]}', () => _picture(context)),
+        _Row('ภาพ', '${gradeNames[c['grade']] ?? 'สีเดิม'}, ${transitions[c['transition']]?.$1 ?? 'ตัดตรง'}${c['fx'] == 'none' ? '' : ', ${fxNames[c['fx']]}'}', () => _picture(context)),
         _Row('สูตรที่บันทึกไว้', '${app.db.all('recipe').length} สูตร', () => _recipes(context), last: true),
       ]),
     ]);
@@ -494,10 +494,19 @@ Future<void> _text(BuildContext context) => sheet(context, 'ข้อควา�
       Field('พาดหัว', app.cfg['headline'], (v) { app.cfg['headline'] = v; app.save(); }, max: 60, hint: 'เว้นว่างให้ AI คิด'),
       _tog(set, 'head', 'แสดงพาดหัว'),
       _tog(set, 'subs', 'ซับไตเติล'),
+      if (app.cfg['subs'] == true) ...[
+        _t('แบบซับ'),
+        _wrap([for (final x in subNames.entries) Choice(x.value, app.cfg['sub_style'] == x.key, () => set(() => app.set('sub_style', x.key)))]),
+        _t('ตำแหน่งและขนาดซับ'),
+        _wrap([for (final x in subPosNames.entries) Choice(x.value, app.cfg['sub_pos'] == x.key, () => set(() => app.set('sub_pos', x.key)))]),
+        const SizedBox(height: 8),
+        _wrap([for (final x in subSizeNames.entries) Choice(x.value, app.cfg['sub_size'] == x.key, () => set(() => app.set('sub_size', x.key)))]),
+      ],
       _tog(set, 'labels', 'ป้ายจุดเด่น', 'ขึ้นตอนพูดถึงจุดเด่น'),
       _tog(set, 'numbers', 'เลขลำดับ', 'ขึ้นตอนไล่เป็นข้อ'),
       _tog(set, 'price_tag', 'ป้ายราคา', 'ใช้ราคาจากข้อมูลสินค้าเท่านั้น'),
       _tog(set, 'backdrop', 'พื้นหลังซับ', 'ช่วยให้อ่านชัดเมื่อภาพสว่าง'),
+      _tog(set, 'progress_bar', 'แถบเวลา', 'แถบสีวิ่งด้านบนคลิป'),
     ]);
 
 Future<void> _picture(BuildContext context) => sheet(context, 'ภาพ', (c, set) => [
@@ -506,7 +515,11 @@ Future<void> _picture(BuildContext context) => sheet(context, 'ภาพ', (c, s
       _t('สีภาพ'),
       _wrap([for (final x in gradeNames.entries) Choice(x.value, app.cfg['grade'] == x.key, () => set(() => app.set('grade', x.key)))]),
       _t('ตอนเปลี่ยนประโยค'),
-      _wrap([for (final x in cutNames.entries) Choice(x.value, app.cfg['transition'] == x.key, () => set(() => app.set('transition', x.key)))]),
+      _wrap([for (final x in transitions.entries) Choice(x.value.$1, app.cfg['transition'] == x.key, () => set(() => app.set('transition', x.key)))]),
+      _t('การเคลื่อนไหวของภาพ'),
+      _wrap([for (final x in motionNames.entries) Choice(x.value, app.cfg['motion'] == x.key, () => set(() => app.set('motion', x.key)))]),
+      _t('เอฟเฟกต์ภาพ'),
+      _wrap([for (final x in fxNames.entries) Choice(x.value, app.cfg['fx'] == x.key, () => set(() => app.set('fx', x.key)))]),
     ]);
 
 Future<void> _recipes(BuildContext context) {

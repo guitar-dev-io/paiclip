@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 import '../core/models.dart';
 import '../core/ff.dart';
 import '../state.dart';
+import 'edit.dart';
 import 'kit.dart';
 
 const _days = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์', 'อาทิตย์'], _months = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
@@ -112,6 +113,17 @@ class _ClipPageState extends State<ClipPage> {
     });
   }
 
+  void _edit() {
+    final j = app.db.get('job', c['job']);
+    if (j == null) return toast('บทของคลิปนี้ถูกลบไปแล้ว จึงตัดต่อใหม่ไม่ได้');
+    Navigator.push(context, MaterialPageRoute(builder: (_) => EditorPage(plan: J.from(j['plan'][c['n']] as Map), cfg: cleanCfg(j['cfg']), product: app.db.get('product', j['cfg']['product_id']), recorded: true, action: 'ตัดคลิปใหม่', onDone: (p) async {
+          app.pipe.remake(c, const {}, edited: p);
+          Navigator.popUntil(context, (r) => r.isFirst);
+          app.go(1);
+          toast('คลิปเดิมยังอยู่ คลิปที่แก้จะเป็นคลิปใหม่');
+        })));
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text('${c['headline']}'.isEmpty ? 'คลิป' : c['headline']), actions: [
@@ -154,6 +166,8 @@ class _ClipPageState extends State<ClipPage> {
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 8, children: [OutlinedButton(onPressed: () => copy(caption), child: const Text('คัดลอกแคปชั่น')), if ('${c['link']}'.isNotEmpty) OutlinedButton(onPressed: () => copy(c['link']), child: const Text('คัดลอกลิงก์สินค้า'))]),
           ]),
+          FilledButton.icon(onPressed: _edit, icon: const Icon(Icons.movie_edit), label: const Text('ตัดต่อคลิปนี้')),
+          const SizedBox(height: 8),
           OutlinedButton(onPressed: _remake, child: const Text('ทำใหม่จากบทเดิม')),
           const SizedBox(height: 8),
           Text('${c['duration']} วินาที, 1080×1920', style: small, textAlign: TextAlign.center),

@@ -103,6 +103,16 @@ class Pipeline {
     return null;
   }
 
+  List<Source> sources(J cfg) {
+    final out = <Source>[];
+    for (final m in cfg['media'] as List) {
+      final d = db.get('media', m['id']);
+      if (d != null && File(db.path('media', d['file'])).existsSync()) out.add(Source({...d, 'role': m['role']}, db.path('media', d['file'])));
+    }
+    if (out.isEmpty) throw AppError('ไม่พบวิดีโอต้นฉบับ อาจถูกลบไปแล้ว');
+    return out;
+  }
+
   // ---------- นำเข้าไฟล์ ----------
   Future<J> importMedia(String from, String name, {required bool image}) async {
     final id = Store.newId(), i = from.lastIndexOf('.'), ext = i > from.lastIndexOf('/') ? from.substring(i).toLowerCase() : '';
@@ -177,15 +187,26 @@ class Pipeline {
 
   bool hasTake(String job, String name) => File('${db.path('rec', job)}/$name.m4a').existsSync();
 
+  static bool _mute(Map l) => '${l['text']}'.trim().isEmpty;
+
+  /// เสียงเงียบสำหรับฉากที่ไม่มีคำพูด
+  String silence() => (media.temp('f32')..writeAsBytesSync(Uint8List((sr * 1.4).round() * 8))).path;
+
   static List<String> takes(J job) => job['cfg']['voice'] == 'dub'
       ? [for (var n = 0; n < (job['plan'] as List).length; n++) '${n}_dub']
-      : [for (var n = 0; n < (job['plan'] as List).length; n++) for (var i = 0; i < (job['plan'][n]['lines'] as List).length; i++) '${n}_$i'];
+      : [for (var n = 0; n < (job['plan'] as List).length; n++) for (var i = 0; i < (job['plan'][n]['lines'] as List).length; i++) if (!_mute(job['plan'][n]['lines'][i])) '${n}_$i'];
 
   /// ทำคลิปใหม่จากบทเดิม
-  void remake(J clip, Map change) {
+  /// [edited] คือบทจากหน้าตัดต่อ แต่ละประโยคมี take บอกลำดับเสียงอัดเดิม
+  void remake(J clip, Map change, {Map? edited}) {
     final j = db.get('job', clip['job']);
     if (j == null) throw AppError('บทของคลิปนี้ถูกลบไปแล้ว สร้างงานใหม่แทน');
-    final cfg = cleanCfg({...j['cfg'], ...change, 'count': 1}), plan = jsonDecode(jsonEncode(j['plan'][clip['n']]));
+    final cfg = cleanCfg({...j['cfg'], ...change, 'count': 1}), plan = jsonDecode(jsonEncode(edited ?? j['plan'][clip['n']]));
+    final takes = <int, List<int>>{};
+    for (final (i, l) in (plan['lines'] as List).indexed) {
+      final t = l.remove('take') ?? (edited == null ? i : null);
+      if (t != null) (takes[t] ??= []).add(i);
+    }
     if (change['theme'] != null) plan['theme'] = change['theme'];
     if ('${change['closing'] ?? ''}'.isNotEmpty) plan['cta'] = change['closing'];
     final n = create(cfg, plan: [plan], stage: 'render', start: false), from = Directory(db.path('rec', j['id']));
@@ -193,7 +214,10 @@ class Pipeline {
       final to = Directory(db.path('rec', n['id']))..createSync();
       for (final f in from.listSync().whereType<File>()) {
         final m = RegExp('^${clip['n']}_(\\d+|dub)\\.m4a\$').firstMatch(f.uri.pathSegments.last);
-        if (m != null) f.copySync('${to.path}/0_${m[1]}.m4a');
+        if (m == null) continue;
+        for (final k in m[1] == 'dub' ? ['dub'] : takes[int.parse(m[1]!)] ?? const []) {
+          f.copySync('${to.path}/0_$k.m4a');
+        }
       }
     }
     requeue(n['id']);
@@ -237,15 +261,7 @@ class _Task {
     if (!n.contains(t)) p.db.patch('job', id, {'notes': [...n, t]});
   }
 
-  List<Source> sources() {
-    final out = <Source>[];
-    for (final m in cfg['media'] as List) {
-      final d = p.db.get('media', m['id']);
-      if (d != null && File(p.db.path('media', d['file'])).existsSync()) out.add(Source({...d, 'role': m['role']}, p.db.path('media', d['file'])));
-    }
-    if (out.isEmpty) throw AppError('ไม่พบวิดีโอต้นฉบับ อาจถูกลบไปแล้ว');
-    return out;
-  }
+  List<Source> sources() => p.sources(cfg);
 
   Future<List<J>> plan() async {
     final src = sources(), durs = [for (final s in src) s.duration], guess = Ai.guessTheme(product);
@@ -321,6 +337,11 @@ class _Task {
     if (v == 'read') {
       final out = <(String, double)>[];
       for (var i = 0; i < lines.length; i++) {
+        if (!p.hasTake(id, '${n}_$i')) {
+          if (!Pipeline._mute(lines[i])) throw AppError('ยังไม่มีเสียงของประโยคที่ ${i + 1}');
+          out.add((p.silence(), 1.4));
+          continue;
+        }
         final f = await p.media.raw('$rec/${n}_$i.m4a');
         out.add((f, await Isolate.run(() => trimRaw(f))));
       }
@@ -333,7 +354,7 @@ class _Task {
       // เสียงในเครื่องทำทีละประโยค ส่วนออนไลน์ทำพร้อมกันได้ 3
       final step = e == 'device' ? 1 : 3;
       for (var i = 0; i < lines.length; i += step) {
-        await Future.wait([for (var k = i; k < min(lines.length, i + step); k++) p.speakFile(lines[k]['text'], e, voice).then((f) => out[k] = f)]);
+        await Future.wait([for (var k = i; k < min(lines.length, i + step); k++) if (!Pipeline._mute(lines[k])) p.speakFile(lines[k]['text'], e, voice).then((f) => out[k] = f)]);
         if (stop()) throw Canceled();
       }
       return out;
@@ -350,6 +371,7 @@ class _Task {
     Future<List<(String, double)>> load(double tempo) async => [
           for (final f in files)
             await () async {
+              if (f.isEmpty) return (p.silence(), 1.4);
               final r = await p.media.raw(f, tempo: tempo);
               return (r, await Isolate.run(() => trimRaw(r)));
             }()
@@ -367,8 +389,8 @@ class _Task {
     return Voices(out);
   }
 
-  String? music(J plan) {
-    final m = cfg['music'];
+  String? music(J plan, J c) {
+    final m = c['music'];
     if (m == 'none') return null;
     final own = p.db.get('track', m);
     if (own != null && File(p.db.path('music', own['file'])).existsSync()) return p.db.path('music', own['file']);
@@ -380,20 +402,21 @@ class _Task {
     final img = '${product?['image'] ?? ''}';
     for (var n = 0; n < plans.length; n++) {
       if (!preview && n < done.length) continue;
-      final tag = plans.length > 1 ? ' ${n + 1}/${plans.length}' : '', plan = plans[n];
+      final tag = plans.length > 1 ? ' ${n + 1}/${plans.length}' : '', plan = plans[n], c = J.from({...cfg, ...?plan['style'] as Map?});
       if (!preview && (cfg['voice'] == 'ai' || cfg['voice'] == 'mix')) say('กำลังพากย์เสียง$tag', .02 + n / plans.length);
       final v = preview ? const Voices() : await voices(n, plan);
       final step = '${preview ? 'กำลังทำภาพให้คุณดูตอนพากย์' : 'กำลังตัดคลิป'}$tag', dst = preview ? '${p.db.path('rec', id)}/${n}_preview.mp4' : p.db.path('clips', '${id}_$n.mp4');
       File(dst).parent.createSync(recursive: true);
       try {
         final dur = await p.renderer.make(
-          plan: plan, cfg: preview ? {...cfg, 'sfx': 'none'} : cfg, src: src, product: product, picture: img.isEmpty ? null : p.db.path('media', img), voices: v,
-          music: preview ? null : music(plan), work: p.db.path('work', '${id}_$n'), dst: dst, stop: stop, progress: (q) => say(step, .05 + .95 * (n + q) / plans.length),
+          plan: plan, cfg: preview ? {...c, 'sfx': 'none'} : c, src: src, product: product, picture: img.isEmpty ? null : p.db.path('media', img), voices: v,
+          music: preview ? null : music(plan, c), work: p.db.path('work', '${id}_$n'), dst: dst, stop: stop, progress: (q) => say(step, .05 + .95 * (n + q) / plans.length),
         );
         if (preview) continue;
         final thumb = '${id}_$n.jpg';
         await p.media.frame(dst, min(1.2, dur / 2), 480, p.db.path('clips', thumb), const {});
-        final all = [plan['headline'], plan['cta'], plan['caption'], for (final l in plan['lines']) '${l['text']} ${l['label']}'].join(' ');
+        final all = [plan['headline'], plan['cta'], plan['caption'], for (final l in plan['lines']) '${l['text']} ${l['label']}',
+          for (final k in [...?plan['stickers'] as List?, for (final l in plan['lines']) ...?l['stickers'] as List?]) if (k['k'] == 'text') k['v']].join(' ');
         done.add(p.db.add('clip', {
           'job': id, 'n': n, for (final k in ['headline', 'angle', 'theme', 'reason', 'caption', 'hashtags', 'cta']) k: plan[k], 'duration': (dur * 10).round() / 10, 'file': '${id}_$n.mp4', 'thumb': thumb,
           'posted': false, 'views': null, 'commission': null, 'product_name': product?['name'] ?? '', 'link': product?['link'] ?? '', 'warnings': checkText(all, product, p.settings()['extra_banned'] ?? ''),

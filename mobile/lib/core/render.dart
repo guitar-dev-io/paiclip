@@ -18,11 +18,18 @@ class Line {
 }
 
 class Shot {
-  final int src, frames;
-  final double start;
-  final bool punch, head;
-  Shot(this.src, this.start, this.frames, this.punch, this.head);
+  final int src, frames, line; // line = -1 คือฉากปิดท้าย
+  final double start, speed;
+  final bool punch, flip, mute;
+  final String motion, grade, fx, trans; // trans ว่าง = ไม่ใช่ต้นประโยค
+  Shot(this.src, this.start, this.frames, this.line, {this.speed = 1, this.punch = false, this.flip = false, this.mute = false, this.motion = 'none', this.grade = 'none', this.fx = 'none', this.trans = ''});
+  String get xfade => transitions[trans]?.$2 ?? '';
+
+  /// จำนวนเฟรมที่ซ้อนกับช็อตก่อนหน้า
+  int get overlap => xfade.isEmpty ? 0 : min(10, frames - 1);
 }
+
+double speedOf(Map? l) => ((l?['speed'] as num?)?.toDouble() ?? 1).clamp(.5, 2.0);
 
 class Source {
   final J m;
@@ -39,7 +46,7 @@ class Source {
   final end = c['endcard'] == true ? endSecs : 0.0, room = c['length'] - end;
   late List<double> d;
   if (voices == null) {
-    d = [for (final l in lines) (l['dur'] as num?)?.toDouble() ?? max(1.3, Thai.len(l['text']) / 11 + .35)];
+    d = [for (final l in lines) l['dur'] is num ? l['dur'] / speedOf(l) : max(1.3, Thai.len(l['text']) / 11 + .35)];
     if (!lines.any((l) => l['dur'] != null)) {
       final k = room / d.fold<double>(0, (a, b) => a + b);
       d = [for (final x in d) x * k];
@@ -50,6 +57,8 @@ class Source {
     final spare = room - d.fold<double>(0, (a, b) => a + b);
     if (spare > 0 && !fast) d = [for (final x in d) x + min(.3, spare / d.length)];
   }
+  // ค้างภาพต่อหลังพูดจบ
+  d = [for (var i = 0; i < d.length; i++) d[i] + (lines[i]['dur'] != null ? 0 : ((lines[i]['hold'] as num?)?.toDouble() ?? 0).clamp(0, 5))];
   var t = 0;
   final out = <Line>[];
   for (var i = 0; i < lines.length; i++) {
@@ -62,7 +71,7 @@ class Source {
 
 List<Shot> pickShots(List<Line> tl, int total, List<Source> src, J c) {
   final maxLen = {'fast': 1.3, 'hq': 5.0}[c['mode']] ?? 2.8, used = <(int, double, double)>[], shots = <Shot>[], sc = [for (final s in src) s.scores];
-  var last = -1;
+  var last = -1, heads = 0;
   double overlap(int i, double a, double b) => used.where((u) => u.$1 == i).fold(0, (t, u) => t + max(0, min(b, u.$3) - max(a, u.$2)));
   (int, double) best(double need, [int? only]) {
     (double, int, double)? top;
@@ -88,12 +97,13 @@ List<Shot> pickShots(List<Line> tl, int total, List<Source> src, J c) {
   }
 
   final spans = <(int, int, J?)>[for (final l in tl) (l.f0, l.f1, l.l), if (total > tl.last.f1) (tl.last.f1, total, null)];
-  for (final (f0, f1, l) in spans) {
+  for (final (si, (f0, f1, l)) in spans.indexed) {
+    final speed = speedOf(l);
     final fixed = l != null && l['dur'] != null && l['clip'] != null;
     final k = fixed ? 1 : max(1, ((f1 - f0) / fps / maxLen - .15).ceil());
     int at(int j) => f0 + ((f1 - f0) * j / k).round();
     for (var j = 0; j < k; j++) {
-      final n = at(j + 1) - at(j), need = n / fps, ci = l?['clip'] as int?;
+      final n = at(j + 1) - at(j), need = n / fps * speed, ci = l?['clip'] as int?;
       late int i;
       late double a;
       if (fixed) {
@@ -107,15 +117,47 @@ List<Shot> pickShots(List<Line> tl, int total, List<Source> src, J c) {
         (i, a) = best(need);
       }
       used.add((i, a, a + need));
-      shots.add(Shot(i, a, n, shots.isNotEmpty && shots.last.src == i && !shots.last.punch, j == 0 && f0 > 0));
+      var trans = '', motion = '${l?['motion'] ?? c['motion'] ?? 'auto'}';
+      if (j == 0 && f0 > 0) {
+        trans = '${l?['trans'] ?? c['transition']}';
+        if (trans == 'mix') trans = mixTrans[heads++ % mixTrans.length];
+      }
+      if (motion == 'mix') motion = mixMotion[shots.length % mixMotion.length];
+      if (motion == 'auto') motion = src[i].image ? 'zoomin' : 'none';
+      shots.add(Shot(i, a, n, l == null ? -1 : si,
+          speed: speed, punch: motion == 'none' && shots.isNotEmpty && shots.last.src == i && !shots.last.punch, flip: l?['flip'] == true, mute: l?['mute'] == true, motion: motion, trans: trans,
+          grade: '${l?['grade'] ?? c['grade']}', fx: '${l?['fx'] ?? c['fx']}'));
       last = i;
     }
   }
   return shots;
 }
 
-List<Object> shotArgs(Shot s, Source src, String dst, J c) {
-  final n = s.frames, need = n / fps, m = src.m, grade = grades[c['grade']] ?? '';
+/// วิดีโอต้นฉบับเดินเร็วกี่เท่าในช็อตนี้: ภาพไม่พอให้ช้าลงได้ถึง 1.6 เท่า
+double rateOf(Shot s, Source src) => s.speed / (s.frames / fps * s.speed / max(.05, src.duration - s.start)).clamp(1.0, 1.6);
+
+const _glow = 'format=gbrp,split[g1][g2];[g2]scale=270:480,gblur=sigma=7,scale=1080:1920[g3];[g1][g3]blend=all_mode=screen:all_opacity=0.4,format=yuv420p,';
+const _fx = {
+  'vignette': 'vignette=PI/4,', 'glow': _glow, 'grain': 'noise=alls=18:allf=t,', 'glitch': "rgbashift=rh=-16:bh=16:gv=5:enable='lt(mod(t,.9),.15)',",
+  'vhs': 'rgbashift=rh=4:bh=-4,noise=alls=16:allf=t,vignette=PI/5,', 'cinema': 'drawbox=y=0:w=iw:h=170:color=black:t=fill,drawbox=y=ih-170:w=iw:h=170:color=black:t=fill,',
+};
+
+/// ขยับภาพแบบละเอียดกว่าพิกเซล ไม่ต้องขยายภาพก่อนเหมือน zoompan
+String _move(String id, int n) {
+  final e = motionExpr[id];
+  if (e == null) return '';
+  final (z, dx, dy, a) = e;
+  final o = <String>[];
+  for (final (i, (sx, sy)) in const [('-', '-'), ('+', '-'), ('-', '+'), ('+', '+')].indexed) {
+    final x = a.isEmpty ? '${sx}W/2' : '${sx}W/2*cos$a-($sy(H/2))*sin$a', y = a.isEmpty ? '${sy}H/2' : '${sx}W/2*sin$a+($sy(H/2))*cos$a';
+    o.add("x$i='W/2+W*$dx+($x)/$z':y$i='H/2+H*$dy+($y)/$z'");
+  }
+  return 'perspective=${o.join(':').replaceAll('P', '(on/$n)')}:eval=frame,';
+}
+
+/// [tail] คือเฟรมต่อท้ายที่เก็บแยกไว้ซ้อนกับช็อตถัดไป ส่วน [before] คือไฟล์ท้ายของช็อตก่อนหน้า
+List<Object> shotArgs(Shot s, Source src, String dst, J c, {int tail = 0, String? tailDst, String? before}) {
+  final n = s.frames, all = n + tail, need = n / fps, m = src.m, grade = grades[s.grade] ?? '';
   final portrait = (m['w'] as int) > 0 && m['w'] / max(1, m['h'] as int) < .8;
   final blur = c['fit'] == 'blur' || c['fit'] == 'auto' && !portrait;
   final z = s.punch && c['mode'] != 'hq' ? 1.12 : 1.0;
@@ -124,18 +166,25 @@ List<Object> shotArgs(Shot s, Source src, String dst, J c) {
   final frame = blur
       ? 'scale=$vw:$vh:force_original_aspect_ratio=decrease:force_divisible_by=2,${tonemap(m)}split[a][b];[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,gblur=sigma=14,eq=brightness=-0.12,scale=$vw:$vh[bg];[bg][b]overlay=(W-w)/2:(H-h)/2'
       : 'scale=${even(vw * z)}:${even(vh * z)}:force_original_aspect_ratio=increase,crop=$vw:$vh${m['hdr'] == '' || m['hdr'] == null ? '' : ',${tonemap(m)}null'}';
-  final fx = s.head ? {'flash': 'fade=t=in:d=0.16:color=white,', 'dip': 'fade=t=in:d=0.2,'}[c['transition']] ?? '' : '';
-  final enc = ['-an', '-frames:v', n, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', 16, '-pix_fmt', 'yuv420p', '-video_track_timescale', 15360, '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', dst];
+  final head = {'flash': 'fade=t=in:d=0.16:color=white,', 'dip': 'fade=t=in:d=0.2,'}[s.trans] ?? '';
+  final look = '${s.flip ? 'hflip,' : ''}${_move(s.motion, n)}$grade${_fx[s.fx] ?? ''}${head}setsar=1';
+  late final List<Object> input;
+  late String g;
   if (src.image) {
-    return ['-loop', 1, '-t', (1 / fps).toStringAsFixed(4), '-i', src.path, '-vf',
-      "$frame,scale=${vw * 2}:${vh * 2},zoompan=z='1+0.10*on/$n':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=$n:s=${vw}x$vh:fps=$fps,$grade${fx}setsar=1,format=yuv420p", ...enc];
+    input = ['-framerate', fps, '-loop', 1, '-t', (1 / fps).toStringAsFixed(4), '-i', src.path];
+    g = '[0:v:0]$frame,format=yuv420p,loop=loop=$all:size=1:start=0,setpts=N/($fps*TB),fps=$fps,$look';
+  } else {
+    // ช้าสุดแล้วภาพยังไม่พอให้วนซ้ำ
+    final v = rateOf(s, src);
+    input = [if (max(.05, src.duration - s.start) < need * v - .05) ...['-stream_loop', -1], '-ss', s.start.toStringAsFixed(3), '-t', (all / fps * v + .3).toStringAsFixed(3), '-i', src.path];
+    g = '[0:v:0]setpts=(PTS-STARTPTS)*${(1 / v).toStringAsFixed(4)},fps=$fps,$frame,$look,tpad=stop_mode=clone:stop_duration=${(all / fps).toStringAsFixed(2)}';
   }
-  final avail = max(.05, src.duration - s.start), slow = (need / avail).clamp(1.0, 1.6);
-  return [
-    if (avail * slow < need - .05) ...['-stream_loop', -1],
-    '-ss', s.start.toStringAsFixed(3), '-t', (need / slow + .3).toStringAsFixed(3), '-i', src.path, '-vf',
-    'setpts=(PTS-STARTPTS)*${slow.toStringAsFixed(4)},fps=$fps,$frame,$grade${fx}setsar=1,tpad=stop_mode=clone:stop_duration=${need.toStringAsFixed(2)},format=yuv420p', ...enc,
-  ];
+  if (before != null) {
+    g += ',format=yuv420p,fps=$fps[now];[1:v]setsar=1,format=yuv420p,fps=$fps[old];[old][now]xfade=transition=${s.xfade}:duration=${(s.overlap / fps).toStringAsFixed(4)}:offset=0';
+  }
+  g += ',format=yuv420p${tail > 0 ? ',split[m][k];[m]trim=end_frame=$n[v];[k]trim=start_frame=$n:end_frame=$all,setpts=PTS-STARTPTS[t]' : '[v]'}';
+  List<Object> enc(String label, int frames, String to) => ['-map', label, '-an', '-frames:v', frames, '-r', fps, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', 16, '-pix_fmt', 'yuv420p', '-video_track_timescale', 15360, '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', to];
+  return [...input, if (before != null) ...['-i', before], '-filter_complex', g, ...enc('[v]', n, dst), if (tail > 0) ...enc('[t]', tail, tailDst!)];
 }
 
 // ---------- ข้อความ ----------
@@ -184,6 +233,110 @@ ${ev.join('\n')}
 
 typedef Cue = (double, String);
 
+/// ท่อนซับหนึ่งบรรทัด พร้อมเวลาของแต่ละคำ
+class Sub {
+  final String text;
+  final double a, b;
+  final List<(String, double, double)> words;
+  Sub(this.text, this.a, this.b, this.words);
+}
+
+int subSizeOf(Map c) => ((subSize[c['sub_size']] ?? 78) * (c['sub_style'] == 'word' ? 1.4 : 1)).round();
+
+List<Sub> subsOf(Thai th, String text, String font, Map c, double s, double e) {
+  final size = subSizeOf(c), cs = th.chunks(text, font, size, 820), tot = cs.fold<int>(0, (t, x) => t + Thai.len(x) + 1), out = <Sub>[];
+  var t = s;
+  for (final x in cs) {
+    final d = (e - s) * (Thai.len(x) + 1) / tot, ws = <String>[];
+    // คำสั้นมากรวมกับคำข้างๆ ไม่ให้กะพริบ
+    for (final w in th.words(x)) {
+      ws.isNotEmpty && (Thai.len(ws.last) < 4 || Thai.len(w) < 2) ? ws.last += w : ws.add(w);
+    }
+    if (ws.length > 1 && Thai.len(ws.last) < 3) {
+      final w = ws.removeLast();
+      ws.last += w;
+    }
+    final n = ws.fold<int>(0, (a, w) => a + max(1, Thai.len(w)));
+    var u = t;
+    out.add(Sub(x, t, t + d, [for (final w in ws) (w, u, u += d * max(1, Thai.len(w)) / n)]));
+    t += d;
+  }
+  return out;
+}
+
+void drawSubs(Ass a, Thai th, String text, Look look, J c, double s, double e, bool soft, String line) {
+  final font = look.font, size = subSizeOf(c), y = subY[c['sub_pos']] ?? 1338, hi = hiColor(look, c['sub_color']), h = size * 1.38;
+  final intro = soft ? r'\fad(70,0)' : r'\fscx92\fscy92\t(0,90,\fscx100\fscy100)', base = '\\an5\\pos(${vw ~/ 2},$y)\\fn$font\\fs$size\\1c${Ass.col(look.sub)}$line';
+  void back(double t0, double t1, String t, String col, [int alpha = 0]) {
+    final w = th.width(t, font, size) + 56;
+    a.box(1, t0, t1, (vw - w) / 2, y - h / 2, w, h, 18, col, alpha: alpha);
+  }
+
+  for (final x in subsOf(th, text, font, c, s, e)) {
+    if (c['backdrop'] == true && c['sub_style'] != 'word' && c['sub_style'] != 'box') back(x.a, x.b, x.text, '000000', 0x66);
+    switch (c['sub_style']) {
+      case 'karaoke':
+        a.add(3, x.a, x.b, '$base\\1c${Ass.col(hi)}\\2c${Ass.col(look.sub)}', [for (final (w, p, q) in x.words) '{\\kf${((q - p) * 100).round()}}${Ass.esc(w)}'].join());
+      case 'hi':
+        for (final (i, (_, p, q)) in x.words.indexed) {
+          a.add(3, p, q, i == 0 ? '$base$intro' : base, [for (final (k, (w, _, _)) in x.words.indexed) k == i ? '{\\1c${Ass.col(hi)}}${Ass.esc(w)}{\\1c${Ass.col(look.sub)}}' : Ass.esc(w)].join());
+        }
+      case 'word':
+        for (final (i, (w, p, q)) in x.words.indexed) {
+          a.add(3, p, q, '$base${i.isOdd ? '\\1c${Ass.col(hi)}' : ''}\\fscx70\\fscy70\\t(0,80,\\fscx108\\fscy108)\\t(80,140,\\fscx100\\fscy100)', Ass.esc(w.trim()));
+        }
+      case 'type':
+        a.add(3, x.a, x.b, base, [for (final (w, p, _) in x.words) () {
+          final ms = ((p - x.a) * 1000).round();
+          return '{\\alpha&HFF&\\t($ms,${ms + 1},\\alpha&H00&)}${Ass.esc(w)}';
+        }()].join());
+      case 'box':
+        back(x.a, x.b, x.text, hi);
+        a.text(3, x.a, x.b, vw / 2, y, x.text, font, size, onColor(hi), fx: r'\fad(70,0)');
+      default:
+        a.text(3, x.a, x.b, vw / 2, y, x.text, font, size, look.sub, fx: '$intro$line');
+    }
+  }
+}
+
+const stickerText = 92, stickerShape = 260;
+
+/// บรรทัด ขนาดฟอนต์ และขนาดกล่องของสติกเกอร์ข้อความ
+(List<String>, double, double, double) stickerBox(Thai th, Map k, String font) {
+  final size = stickerText * (k['s'] as num).toDouble(), ls = '${k['v']}'.split('\n').expand((x) => th.wrap(x, font, size, 960)).toList();
+  final w = ls.fold<double>(0, (a, x) => max(a, th.width(x, font, size)));
+  return (ls, size, w + size * .6, ls.length * size + size * .3);
+}
+
+void drawSticker(Ass a, Thai th, Map k, String font, double s, double e) {
+  final x = ((k['x'] as num) * vw).round(), y = ((k['y'] as num) * vh).round(), rot = -(k['r'] as num? ?? 0).toDouble(), col = '${k['c']}', bg = '${k['bg'] ?? ''}', ms = ((e - s) * 1000).round();
+  final an = StringBuffer(k['a'] == 'slide' ? '\\move(${x - vw},$y,$x,$y,0,260)' : '\\pos($x,$y)');
+  if (rot != 0) an.write('\\frz${rot.toStringAsFixed(1)}');
+  String sc(int v) => '\\fscx$v\\fscy$v';
+  switch (k['a']) {
+    case 'pop':
+      an.write('${sc(10)}\\t(0,150,${sc(118)})\\t(150,240,${sc(100)})');
+    case 'pulse':
+      for (var t = 0; t < ms; t += 600) {
+        an.write('\\t($t,${t + 300},${sc(114)})\\t(${t + 300},${t + 600},${sc(100)})');
+      }
+    case 'wiggle':
+      for (var t = 0, i = 0; t < ms; t += 220, i++) {
+        an.write('\\t($t,${t + 220},\\frz${(rot + (i.isEven ? 9 : -9)).toStringAsFixed(1)})');
+      }
+    case 'spin':
+      an.write('\\t(0,$ms,\\frz${(rot - 360 * ms / 3000).toStringAsFixed(1)})');
+    default:
+      an.write(r'\fad(120,120)');
+  }
+  final edge = '\\bord6\\3c${Ass.col(onColor(col))}\\shad0';
+  if (k['k'] == 'shape') return a.add(8, s, e, '\\an5$an$edge\\1c${Ass.col(col)}\\p1', shapePath('${k['v']}', stickerShape * (k['s'] as num)));
+  final (ls, size, w, h) = stickerBox(th, k, font);
+  if (ls.isEmpty) return;
+  if (bg.isNotEmpty) a.add(8, s, e, '\\an5$an\\bord0\\shad0\\1c${Ass.col(bg)}\\p1', Ass.rrect(w, h, size * .22));
+  a.add(9, s, e, '\\an5$an\\fn$font\\fs${size.round()}\\1c${Ass.col(col)}${bg.isEmpty ? edge : r'\bord0\shad0'}', ls.map(Ass.esc).join(r'\N'));
+}
+
 /// คืน (ASS, เวลาเอฟเฟกต์เสียง, y ของรูปในฉากปิดท้าย)
 (String, List<Cue>, int) drawText(Thai th, J plan, List<Line> tl, int total, J c, J? product, bool picture) {
   final look = lookOf(plan['theme']), a = Ass(), cues = <Cue>[], font = look.font, talk = tl.last.b, soft = look.id == 'soft' || look.id == 'plain';
@@ -211,18 +364,11 @@ typedef Cue = (double, String);
   for (final l in tl) {
     final s = l.a, e = l.b;
     if (c['subs'] == true && l.text.isNotEmpty) {
-      const size = 78;
-      final cs = th.chunks(l.text, font, size, 820), tot = cs.fold<int>(0, (t, x) => t + Thai.len(x) + 1);
-      var t = s;
-      for (final x in cs) {
-        final d = (e - s) * (Thai.len(x) + 1) / tot;
-        if (c['backdrop'] == true) {
-          final w = th.width(x, font, size) + 56;
-          a.box(1, t, t + d, (vw - w) / 2, 1284, w, 108, 18, '000000', alpha: 0x66);
-        }
-        a.text(3, t, t + d, vw / 2, 1338, x, font, size, look.sub, fx: '${soft ? r'\fad(70,0)' : r'\fscx92\fscy92\t(0,90,\fscx100\fscy100)'}$line');
-        t += d;
-      }
+      drawSubs(a, th, l.text, look, c, s, e, soft, line);
+    }
+    for (final k in l.l['stickers'] as List? ?? const []) {
+      drawSticker(a, th, k, font, s, e);
+      cues.add((s, 'pop'));
     }
     final num0 = c['numbers'] == true ? l.l['number'] as int : 0, lab0 = c['labels'] == true ? l.l['label'] as String : '';
     if (num0 > 0 || lab0.isNotEmpty) {
@@ -258,6 +404,10 @@ typedef Cue = (double, String);
       cues.add((st + .6, 'ding'));
     }
   }
+  for (final k in plan['stickers'] as List? ?? const []) {
+    drawSticker(a, th, k, font, 0, talk);
+  }
+  if (c['progress_bar'] == true) a.box(9, 0, talk, 0, 0, vw, 14, 0, hiColor(look, c['sub_color']), fx: '\\fscx0\\t(0,${(talk * 1000).round()},\\fscx100)');
   var py = 0;
   if (total / fps > talk) {
     final t1 = total / fps + 1, name = '${product?['name'] ?? ''}'.isEmpty ? head : '${product!['name']}', p = product?['price_min'] as num?, q = product?['price_max'] as num?;
@@ -378,7 +528,8 @@ class Renderer {
       final (tl, total) = timeline(plan['lines'], cfg, voices.lines?.map((x) => x.$2).toList());
       final shots = pickShots(tl, total, src, cfg), dur = total / fps;
       for (var i = 0; i < shots.length; i++) {
-        await media.ff.run(shotArgs(shots[i], src[shots[i].src], '$work/s$i.mp4', cfg), stop: stop);
+        final tail = i + 1 < shots.length ? shots[i + 1].overlap : 0;
+        await media.ff.run(shotArgs(shots[i], src[shots[i].src], '$work/s$i.mp4', cfg, tail: tail, tailDst: '$work/t$i.mp4', before: shots[i].overlap > 0 ? '$work/t${i - 1}.mp4' : null), stop: stop);
         progress((i + 1) / shots.length * .55);
       }
       File('$work/list.txt').writeAsStringSync([for (var i = 0; i < shots.length; i++) "file 's$i.mp4'"].join('\n'));
@@ -398,8 +549,8 @@ class Renderer {
         var t = 0.0;
         for (final s in shots) {
           final m = src[s.src], d = s.frames / fps;
-          if (m.audio && m.role != 'broll' && s.start < m.duration - .1) {
-            final p = await media.raw(m.path, start: s.start, dur: d);
+          if (m.audio && !s.mute && m.role != 'broll' && s.start < m.duration - .1) {
+            final p = await media.raw(m.path, start: s.start, dur: d, tempo: s.speed);
             tmp.add(p);
             (mode == 'original' ? voice : bed).add((p, t, mode == 'original' ? 1 : .22));
           }
@@ -409,14 +560,15 @@ class Renderer {
       String? mus;
       if (music != null) tmp.add(mus = await media.raw(music));
       final vol = {'light': .14, 'full': .26}[cfg['sfx']] ?? 0.0, fx = <(String, double)>[], made = <String, String>{};
-      if (vol > 0) {
-        for (final (t, n) in cues) {
-          if (cfg['sfx'] == 'light' && n == 'pop') continue;
+      // เสียงที่เลือกใส่ในฉากเองดังเสมอ แม้ปิดเอฟเฟกต์อัตโนมัติ
+      final own = [for (final l in tl) if (sounds.containsKey(l.l['sfx'])) (l.a, '${l.l['sfx']}')], auto = [if (vol > 0) for (final q in cues) if (cfg['sfx'] != 'light' || q.$2 != 'pop') q];
+      if (own.isNotEmpty || auto.isNotEmpty) {
+        for (final (t, n) in [...auto, ...own]) {
           if (made[n] == null) tmp.add(made[n] = await media.raw('$assets/sfx/$n.wav'));
           fx.add((made[n]!, t));
         }
       }
-      final job = MixJob((dur * sr).round(), voice, bed, mode == 'original', mus, (cfg['music_vol'] as num).toDouble(), fx, vol, '$work/mix.wav');
+      final job = MixJob((dur * sr).round(), voice, bed, mode == 'original', mus, (cfg['music_vol'] as num).toDouble(), fx, vol > 0 ? vol : .2, '$work/mix.wav');
       final peak = await Isolate.run(() => mixAudio(job));
       if (stop()) throw Canceled();
 

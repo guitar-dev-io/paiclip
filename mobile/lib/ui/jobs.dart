@@ -9,6 +9,7 @@ import '../core/pipeline.dart';
 import '../core/thai.dart';
 import '../state.dart';
 import 'clips.dart';
+import 'edit.dart';
 import 'kit.dart';
 
 class JobsPage extends StatelessWidget {
@@ -82,7 +83,7 @@ class _ReviewPageState extends State<ReviewPage> {
   void _save(String stage) {
     if (plan.any((c) => (c['lines'] as List).every((l) => '${l['text']}'.trim().isEmpty && l['dur'] == null))) return toast('แต่ละคลิปต้องมีอย่างน้อย 1 ประโยค');
     for (final c in plan) {
-      (c['lines'] as List).removeWhere((l) => '${l['text']}'.trim().isEmpty && l['dur'] == null);
+      (c['lines'] as List).removeWhere((l) => '${l['text']}'.trim().isEmpty && l['dur'] == null && l['quiet'] != true);
     }
     app.pipe.requeue(widget.id, stage == 'plan' ? {'stage': 'plan'} : {'plan': plan});
     Navigator.pop(context);
@@ -107,6 +108,15 @@ class _ReviewPageState extends State<ReviewPage> {
             if ('${c['reason']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(c['reason'], style: small)),
             if (job['cfg']['endcard'] == true) Field('ข้อความชวนซื้อตอนจบ', c['cta'], (t) => setState(() => c['cta'] = t), max: 30),
             warn('${c['headline']} ${c['cta']}'),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => EditorPage(plan: J.from(c as Map), cfg: job['cfg'], product: product, action: 'ใช้แบบนี้', onDone: (p) async {
+                    setState(() => plan[n] = p);
+                    Navigator.pop(context);
+                  }))),
+              icon: const Icon(Icons.movie_edit), label: const Text('เปิดหน้าตัดต่อ'),
+            ),
+            const Text('ตัด สลับฉาก ใส่ทรานซิชัน ฟิลเตอร์ สติกเกอร์ และซับ', style: small),
           ]),
           Panel(title: 'บทพูด', children: [
             for (final (i, l) in (c['lines'] as List).indexed)

@@ -137,6 +137,39 @@ Future<void> main(List<String> a) async {
     return j;
   }
 
+  // ลูกเล่นตัดต่อ: รันเฉพาะส่วนนี้ด้วยอาร์กิวเมนต์ที่สาม fx
+  Future<void> effects() async {
+    for (final (id, _, _, x) in presets) {
+      await done(id, await go([A, B, I], {'review': false, 'length': 8, ...x}));
+    }
+    // ทุกทรานซิชัน การเคลื่อนไหว เอฟเฟกต์ สี และซับ ต้องผ่าน ffmpeg และได้จำนวนเฟรมเท่าเดิม
+    final names = [transitions.keys.toList(), motionNames.keys.toList(), fxNames.keys.toList(), grades.keys.toList()];
+    J line(int i, Map more) => {'text': 'ประโยคทดสอบที่ $i', 'clip': i % 3, 'start': .5, 'label': '', 'number': 0, 'price': false, 'pinned': true, ...more};
+    final lines = [
+      for (var i = 0; i < names[1].length; i++)
+        line(i, {'trans': names[0][i % names[0].length], 'motion': names[1][i], 'fx': names[2][i % names[2].length], 'grade': names[3][i % names[3].length], 'speed': speeds[i % speeds.length], 'flip': i.isEven,
+          'stickers': [{'k': 'shape', 'v': shapeNames.keys.elementAt(i % shapeNames.length), 'x': .3, 'y': .5, 's': 1.0, 'r': 20, 'c': 'FFE100', 'a': animNames.keys.elementAt(i % animNames.length)}]}),
+    ];
+    final plan = {'headline': 'รวมลูกเล่น', 'theme': 'fresh', 'cta': 'กดเลย', 'caption': '', 'hashtags': [], 'angle': '', 'reason': '', 'lines': lines,
+      'stickers': [{'k': 'text', 'v': 'ลดแรง!', 'x': .7, 'y': .42, 's': 1.2, 'r': -8.0, 'c': 'FFFFFF', 'bg': 'E4002B', 'a': 'pulse'}], 'style': {'sub_style': 'karaoke', 'endcard': false, 'sfx': 'none'}};
+    Future<J> cut(Map plan, Map c) => wait(pipe.create(cleanCfg({'length': 20, 'product_id': p['id'], 'voice': 'none', 'media': [for (final m in [A, B, I]) {'id': m['id']}], ...c}), plan: [plan], stage: 'render')['id']);
+    final x = await done('everything', await cut(plan, {})), c = db.get('clip', x['clips'][0])!;
+    check((c['duration'] - 20).abs() < .3, c);
+    // ฉากไม่มีคำพูดต้องเงียบ ไม่ส่งข้อความว่างไปพากย์
+    await done('quiet', await cut({...plan, 'lines': [line(0, {}), line(1, {'text': '', 'quiet': true}), line(2, {})]}, {'voice': 'ai', 'length': 8}));
+    // ค้างภาพต่อ และเสียงเดิมที่เร่งความเร็ว
+    final h = await done('hold', await cut({...plan, 'lines': [line(0, {'hold': 2.0}), line(1, {'sfx': 'ding'})]}, {'length': 6}));
+    check((db.get('clip', h['clips'][0])!['duration'] - 8).abs() < .2, 'hold');
+    final f = await done('speed', await wait(pipe.create(cleanCfg({'voice': 'original', 'endcard': false, 'media': [{'id': T['id']}]}), plan: [{...plan, 'stickers': [], 'lines': [{...line(0, {'dur': 2.0, 'speed': 2.0, 'clip': 0})}, {...line(3, {'dur': 2.0, 'speed': .5, 'clip': 0})}]}], stage: 'render')['id']));
+    check((db.get('clip', f['clips'][0])!['duration'] - 5).abs() < .2, 'speed');
+  }
+
+  if (a.length > 2) {
+    await effects();
+    stdout.writeln('PASS fx');
+    exit(0);
+  }
+
   final all = [A, B, H, I], sw = Stopwatch()..start();
   await done('device', await go(all, {}));
   await done('multi', await go(all, {'mode': 'multi', 'count': 2, 'theme': 'soft', 'review': false, 'sfx': 'full', 'transition': 'flash'}), 2);
@@ -162,6 +195,15 @@ Future<void> main(List<String> a) async {
   } on AppError catch (_) {}
   pipe.remake(db.get('clip', rd['clips'][0])!, {'theme': 'soft', 'closing': 'กดเลย'});
   await done('remake', await wait(db.all('job').first['id']));
+  // สลับและลบฉากหลังอัดเสียงแล้ว เสียงต้องตามฉากไป
+  final old = jsonDecode(jsonEncode(rd['plan'][0])) as Map, n0 = (old['lines'] as List).length;
+  tone('$t/long.wav', 3);
+  await pipe.saveTake(rd['id'], '${n0 - 1}', '$t/long.wav');
+  File('${db.path('rec', rd['id'])}/${n0 - 1}.m4a').renameSync('${db.path('rec', rd['id'])}/0_${n0 - 1}.m4a');
+  pipe.remake(db.get('clip', rd['clips'][0])!, const {}, edited: {...old, 'lines': [{...old['lines'][n0 - 1], 'take': n0 - 1}, {...old['lines'][0], 'take': 0}]});
+  final ed = await wait(db.all('job').first['id']), rec = db.path('rec', ed['id']);
+  await done('edited', ed);
+  check(ed['plan'][0]['lines'].length == 2 && ((await media.probe('$rec/0_0.m4a'))['duration'] as double) > 2.5 && ((await media.probe('$rec/0_1.m4a'))['duration'] as double) < 2, 'takes');
   j = pipe.create(cleanCfg({'length': 60, 'review': false, 'product_id': p['id'], 'media': [{'id': A['id']}]}));
   await Future.delayed(const Duration(seconds: 2));
   pipe.cancel(j['id']);
