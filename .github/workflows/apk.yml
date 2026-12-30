@@ -2,7 +2,7 @@ name: APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [claude/signing-check]
     paths: ['mobile/**', '.github/workflows/apk.yml']
 permissions:
   contents: read
@@ -19,14 +19,10 @@ jobs:
         with: {distribution: temurin, java-version: '21'}
       - uses: subosito/flutter-action@v2
         with: {flutter-version: '3.50.4', channel: stable, cache: true}
-      - name: Signing key
-        env:
-          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: Throwaway key
         run: |
-          if [ -z "$KEYSTORE" ]; then echo "No signing secret, using the debug key"; exit 0; fi
-          printf '%s' "$KEYSTORE" | base64 -d > android/upload-keystore.jks
-          printf 'storeFile=upload-keystore.jks\nstorePassword=%s\nkeyAlias=upload\nkeyPassword=%s\n' "$PASSWORD" "$PASSWORD" > android/key.properties
+          keytool -genkeypair -keystore android/upload-keystore.jks -storetype PKCS12 -alias upload -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Throwaway" -storepass throwaway1
+          printf 'storeFile=upload-keystore.jks\nstorePassword=throwaway1\nkeyAlias=upload\nkeyPassword=throwaway1\n' > android/key.properties
       - run: bash build-apk.sh
       - name: Show signer
         run: $(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner verify --print-certs paiclip.apk | head -3
