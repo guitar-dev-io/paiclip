@@ -4,7 +4,7 @@
 
 ## สร้างและติดตั้ง
 
-ต้องมี Flutter 3.41 ขึ้นไป (พัฒนาและตรวจกับ 3.50.4), Android SDK และ Java 21 (มากับ Android Studio รุ่นใหม่) มือถือต้องเป็น Android 7 ขึ้นไป
+ต้องมี Flutter 3.41 ขึ้นไป (พัฒนาและตรวจกับ 3.50.4), Android SDK และ Java 21 (มากับ Android Studio รุ่นใหม่) ใช้ Gradle 9.5.0 (ดาวน์โหลดเองตอน build) มือถือต้องเป็น Android 7 ขึ้นไป
 
 ```bash
 bash build-apk.sh
