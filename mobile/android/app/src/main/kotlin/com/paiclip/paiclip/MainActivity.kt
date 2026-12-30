@@ -48,6 +48,7 @@ class MainActivity : FlutterActivity() {
                     CutService.update(this, call.argument<String>("title") ?: "", call.argument<Int>("progress") ?: 0)
                     result.success(null)
                 }
+                "background" -> result.success(moveTaskToBack(true))
                 "end" -> {
                     CutService.end(this, call.argument<String>("message"))
                     result.success(null)

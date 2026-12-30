@@ -77,18 +77,26 @@ class _HomeState extends State<Home> {
           final live = app.db.all('job').where((j) => const ['queued', 'running', 'review', 'record'].contains(j['status'])).length;
           final fresh = app.db.all('clip').where((c) => c['posted'] != true).length;
           Widget icon(IconData i, [int n = 0]) => Badge(isLabelVisible: n > 0, label: Text('$n'), backgroundColor: red, child: Icon(i));
-          return Scaffold(
-            appBar: AppBar(title: Text(const ['ป้ายคลิป', 'งาน', 'คลิป', 'ตั้งค่า'][app.tab])),
-            body: IndexedStack(index: app.tab, children: const [MakePage(), JobsPage(), ClipsPage(), SettingsPage()]),
-            bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
-              if (app.tab == 0) const CutBar(),
-              NavigationBar(selectedIndex: app.tab, onDestinationSelected: app.go, destinations: [
-                NavigationDestination(icon: icon(Icons.add_box_outlined), label: 'สร้าง'),
-                NavigationDestination(icon: icon(Icons.content_cut, live), label: 'งาน'),
-                NavigationDestination(icon: icon(Icons.video_library_outlined, fresh), label: 'คลิป'),
-                NavigationDestination(icon: icon(Icons.tune), label: 'ตั้งค่า'),
+          final cutting = app.db.all('job').any((j) => const ['queued', 'running'].contains(j['status']));
+          // ปิดหน้าจอหลักจะหยุด Dart ไปด้วย ระหว่างตัดจึงย่อแอปแทน
+          return PopScope(
+            canPop: !cutting,
+            onPopInvokedWithResult: (did, _) {
+              if (!did) native.invokeMethod('background');
+            },
+            child: Scaffold(
+              appBar: AppBar(title: Text(const ['ป้ายคลิป', 'งาน', 'คลิป', 'ตั้งค่า'][app.tab])),
+              body: IndexedStack(index: app.tab, children: const [MakePage(), JobsPage(), ClipsPage(), SettingsPage()]),
+              bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (app.tab == 0) const CutBar(),
+                NavigationBar(selectedIndex: app.tab, onDestinationSelected: app.go, destinations: [
+                  NavigationDestination(icon: icon(Icons.add_box_outlined), label: 'สร้าง'),
+                  NavigationDestination(icon: icon(Icons.content_cut, live), label: 'งาน'),
+                  NavigationDestination(icon: icon(Icons.video_library_outlined, fresh), label: 'คลิป'),
+                  NavigationDestination(icon: icon(Icons.tune), label: 'ตั้งค่า'),
+                ]),
               ]),
-            ]),
+            ),
           );
         },
       );
