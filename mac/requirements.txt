@@ -1,0 +1,10 @@
+edge-tts==7.4.3
+fastapi==0.170.3
+fonttools==4.67.0
+httpx==0.29.0
+imageio-ffmpeg==0.7.0
+numpy==2.5.3
+pillow==13.0.0
+pythainlp==5.4.1
+segno==1.6.6
+uvicorn==0.55.0
