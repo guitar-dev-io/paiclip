@@ -17,6 +17,30 @@ class _SettingsPageState extends State<SettingsPage> {
   int? _size;
   Widget f(String k, String n, {bool secret = false, int lines = 1}) => Field(n, secret ? '' : app.settings[k]!, (v) => d[k] = v, key: ValueKey('$k${app.settings[k]!.length}'), secret: secret, lines: lines, hint: secret && app.settings[k]!.isNotEmpty ? 'บันทึกไว้แล้ว' : null);
 
+  static const _names = {'gemini': 'Gemini', 'shopee': 'Shopee Affiliate', 'eleven': 'ElevenLabs'};
+  bool _has(String w) => {'gemini': app.settings['gemini_key'] != '', 'shopee': app.settings['shopee_app_id'] != '' && app.settings['shopee_secret'] != '', 'eleven': app.settings['eleven_key'] != '' && app.settings['eleven_voice'] != ''}[w]!;
+  Widget _chip(bool on, [String off = 'ยังไม่ได้ใส่ key']) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+        decoration: BoxDecoration(color: on ? const Color(0xFFD9F0E5) : const Color(0xFFE3E8F1), borderRadius: BorderRadius.circular(3)),
+        child: Text(on ? 'พร้อมใช้' : off, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: on ? const Color(0xFF07593A) : mute)),
+      );
+  Widget _need(String name, String detail, [String? key]) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(name), Text(key == null ? '$detail ไม่ต้องใช้ key' : '$detail ใช้ key ของ ${_names[key]}', style: small)])),
+          const SizedBox(width: 10),
+          _chip(key == null || _has(key)),
+        ]),
+      );
+  Widget _test(String w) => Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Busy('บันทึกแล้วทดสอบ', () async {
+          await _save();
+          await app.ai.check(w);
+          toast('${_names[w]} ใช้ได้');
+        }, doing: 'กำลังทดสอบ'),
+      );
+
   Future<void> _save() async {
     d.removeWhere((k, v) => const ['gemini_key', 'eleven_key', 'shopee_secret'].contains(k) && v.trim().isEmpty);
     await app.setSettings(Map.of(d));
@@ -36,15 +60,21 @@ class _SettingsPageState extends State<SettingsPage> {
     AppScope.watch(context);
     if (app.tab != 3) _size = null;
     return ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 32), children: [
-        Panel(title: 'Gemini', children: [
+        Panel(title: 'อะไรต้องใช้ API key', children: [
+          const Text('ไม่ใส่ key เลยก็ตัดคลิปได้ โดยกรอกชื่อ ราคา และจุดเด่นสินค้าเอง', style: small),
+          _need('ตัดต่อ ซับ ป้าย เพลง', 'ทำในมือถือ'),
+          _need('เสียงในเครื่อง อัดเสียงเอง', 'ไม่ใช้เน็ต'),
+          _need('AI เขียนบทและเลือกช็อต', 'รวมอ่านภาพสินค้าและถอดเสียง', 'gemini'),
+          _need('เสียง Gemini และเสียงจำลอง', 'เป็นธรรมชาติกว่า', 'gemini'),
+          _need('ราคาและค่าคอมอัตโนมัติ', 'ดึงจากลิงก์ Shopee', 'shopee'),
+          _need('เสียง ElevenLabs', 'ไม่จำเป็นถ้าใช้ Gemini', 'eleven'),
+        ]),
+        Panel(title: 'Gemini', action: _chip(_has('gemini')), children: [
           const Text('ใช้เขียนบท เลือกช็อต อ่านภาพสินค้า ถอดเสียง และพากย์ สร้าง key ได้ที่ aistudio.google.com ค่าใช้จ่ายคิดตามบัญชี Google ของคุณ', style: small),
           f('gemini_key', 'API key', secret: true),
           f('gemini_model', 'โมเดลเขียนบท'),
           f('gemini_tts_model', 'โมเดลเสียง'),
-          if (app.ai.ready) ...[
-            const SizedBox(height: 10),
-            Busy('ทดสอบการเชื่อมต่อ', () async { await app.ai.ask(['ตอบ {"ok":true}'], temp: 0); toast('Gemini พร้อมใช้'); }, doing: 'กำลังทดสอบ'),
-          ],
+          _test('gemini'),
         ]),
         Panel(title: 'เสียงจำลองของฉัน', children: [
           const Text('อัดเสียงตัวเองแล้วให้ Gemini พากย์แทน ใช้ได้เฉพาะเสียงของคุณเอง เสียงที่อัดจะส่งไปเก็บที่ Google', style: small),
@@ -52,15 +82,17 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 10),
           OutlinedButton(onPressed: app.ai.ready ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ClonePage())) : null, child: Text(app.ai.ready ? 'สร้างเสียงของฉัน' : 'ใส่ Gemini API key ก่อน')),
         ]),
-        Panel(title: 'Shopee Affiliate', children: [
+        Panel(title: 'Shopee Affiliate', action: _chip(_has('shopee')), children: [
           const Text('ใช้ดึงราคา ค่าคอม ยอดขาย และลิงก์ Affiliate ขอ App ID กับ Secret ได้ในเมนู Open API ของบัญชี Shopee Affiliate', style: small),
           f('shopee_app_id', 'App ID'),
           f('shopee_secret', 'Secret', secret: true),
+          _test('shopee'),
         ]),
-        Panel(title: 'ElevenLabs', children: [const Text('ไม่บังคับ', style: small), f('eleven_key', 'API key', secret: true), f('eleven_voice', 'Voice ID'), f('eleven_model', 'โมเดล')]),
+        Panel(title: 'ElevenLabs', action: _chip(_has('eleven'), 'ไม่บังคับ'), children: [const Text('ใช้เมื่ออยากได้เสียงจากคลัง ElevenLabs', style: small), f('eleven_key', 'API key', secret: true), f('eleven_voice', 'Voice ID'), f('eleven_model', 'โมเดล'), _test('eleven')]),
         Panel(title: 'คำที่ไม่ให้ใช้ในคลิป', children: [f('extra_banned', 'เพิ่มจากรายการในแอป คั่นด้วยจุลภาค', lines: 2)]),
         Busy('บันทึกการตั้งค่า', _save, filled: true, style: yellow),
         const SizedBox(height: 10),
+        Toggle('หยุดให้ตรวจบทก่อน', app.cfg['review'], (v) => app.set('review', v)),
         Toggle('ถามก่อนตัดทุกครั้ง', app.settings['ask'] == '1', (v) => app.setSettings({'ask': v ? '1' : '0'})),
         TextButton(onPressed: _clear, child: const Text('ลบ API key ทั้งหมดจากเครื่องนี้')),
         Text('ใช้พื้นที่ ${((app.tab == 3 ? _size ??= app.db.size() : 0) / 1048576).round()} MB ลบวิดีโอต้นฉบับได้จาก "ไฟล์ที่เคยใช้" ในหน้าสร้าง', style: small),

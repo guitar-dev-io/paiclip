@@ -232,6 +232,21 @@ flub=true ถ้าช่วงนั้นพูดผิด พูดค้า
     return base64Decode(b);
   }
 
+  /// ตรวจ key ของแต่ละบริการ โยน AppError ถ้าใช้ไม่ได้
+  Future<void> check(String what) async {
+    if (what == 'gemini') {
+      await ask(['ตอบ {"ok":true}'], temp: 0);
+    } else if (what == 'shopee') {
+      if (s('shopee_app_id').isEmpty || s('shopee_secret').isEmpty) throw AppError('ใส่ทั้ง App ID และ Secret ก่อน');
+      await net.shopee(null, s('shopee_app_id'), s('shopee_secret'));
+    } else {
+      final v = s('eleven_voice').replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
+      if (s('eleven_key').isEmpty || v.isEmpty) throw AppError('ใส่ทั้ง API key และ Voice ID ก่อน');
+      final (code, _, _) = await net.send('GET', Uri.parse('https://api.elevenlabs.io/v1/voices/$v'), {'xi-api-key': s('eleven_key')}, null);
+      if (code != 200) throw AppError(code == 401 || code == 403 ? 'ElevenLabs ไม่รับ key นี้' : 'ไม่พบ Voice ID นี้ใน ElevenLabs');
+    }
+  }
+
   /// สร้างเสียงจำลองของผู้ใช้เอง ต้องมีเสียงยินยอมตามข้อความของ Google
   Future<String> cloneVoice(String name, File sample, File consent) async {
     final r = await net.postJson('$base/voices', _h, {

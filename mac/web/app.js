@@ -68,8 +68,8 @@ const look = () => B.looks.find(l => l.id === cfg.theme) || B.looks[0];
 function vPhone(sel) {
   const l = look(), r = `border-radius:${l.r / 10.8}cqw`, im = sel[0]?.d.thumb, name = cfg.headline || short(prod?.name) || 'พาดหัวของคลิป';
   return h`<div class="phone" aria-label="ตัวอย่างลุค" role="img" style="${im ? `background-image:url(/api/file/media/${im})` : ''}">
-  ${cfg.head && h`<div class="hd" style="background:#${l.box};color:#${l.head};${r}">${name}</div>`}
-  <div class="lb">${cfg.numbers && h`<span style="background:#${l.box};color:#${l.head};${r}">1</span>`}${cfg.labels && h`<span style="background:#${l.acc};color:#${l.acct};${r}">${(prod?.highlights?.[0] || 'ป้ายจุดเด่น').slice(0, 14)}</span>`}</div>
+  ${cfg.head && h`<div class="hd ${l.box ? '' : 'nobox'}" style="background:${l.box ? '#' + l.box : 'none'};color:#${l.head};${r}">${name}</div>`}
+  <div class="lb">${cfg.numbers && h`<span style="background:#${l.box || l.acc};color:#${l.box ? l.head : l.acct};${r}">1</span>`}${cfg.labels && h`<span style="background:#${l.acc};color:#${l.acct};${r}">${(prod?.highlights?.[0] || 'ป้ายจุดเด่น').slice(0, 14)}</span>`}</div>
   ${cfg.price_tag && prod?.price_min && h`<div class="pr" style="background:#${l.acc};color:#${l.acct};${r}">${baht(prod.price_min)}</div>`}
   ${cfg.subs && h`<div class="sb"><span class="${cfg.backdrop ? 'bd' : ''}">${prod?.highlights?.[0] || 'ซับไตเติลขึ้นตรงนี้'}</span></div>`}</div>`;
 }
@@ -83,7 +83,7 @@ const TAB = {
     <p class="m" style="margin-top:8px">เพลงในแอปสังเคราะห์ขึ้นเอง ส่วนเพลงที่คุณเพิ่มต้องมีสิทธิ์ใช้</p>
     <label class="f">ความดังเพลง<input type="range" min="0.1" max="1.5" step="0.1" value="${cfg.music_vol}" data-inp="music_vol"></label><h3>เอฟเฟกต์เสียง</h3>${seg('sfx', [['none', 'ไม่ใส่'], ['light', 'เบาๆ'], ['full', 'จัดเต็ม']])}`,
   text: () => h`<label class="f">พาดหัว<input maxlength="60" data-inp="headline" value="${cfg.headline}" placeholder="เว้นว่างให้ AI คิด"></label><div style="margin-top:8px">${tog('head', 'แสดงพาดหัว')}${tog('subs', 'ซับไตเติล')}${tog('labels', 'ป้ายจุดเด่น', 'ขึ้นตอนพูดถึงจุดเด่น')}${tog('numbers', 'เลขลำดับ', 'ขึ้นตอนไล่เป็นข้อ')}${tog('price_tag', 'ป้ายราคา', 'ใช้ราคาจากข้อมูลสินค้าเท่านั้น')}${tog('backdrop', 'พื้นหลังซับ', 'ช่วยให้อ่านชัดเมื่อภาพสว่าง')}</div>`,
-  pic: () => h`<h3 style="margin-top:0">วิดีโอแนวนอน</h3>${seg('fit', [['auto', 'อัตโนมัติ', 'แนวตั้งเต็มจอ แนวนอนเบลอขอบ'], ['cover', 'เต็มจอ', 'ครอปด้านข้าง'], ['blur', 'เห็นครบ', 'เบลอพื้นที่ว่าง']], 1)}<h3>สีภาพ</h3>${seg('grade', [['none', 'สีเดิม'], ['bright', 'สว่างขึ้น'], ['clean', 'สะอาดตา'], ['warm', 'อุ่น'], ['vivid', 'สีสด']])}`,
+  pic: () => h`<h3 style="margin-top:0">วิดีโอแนวนอน</h3>${seg('fit', [['auto', 'อัตโนมัติ', 'แนวตั้งเต็มจอ แนวนอนเบลอขอบ'], ['cover', 'เต็มจอ', 'ครอปด้านข้าง'], ['blur', 'เห็นครบ', 'เบลอพื้นที่ว่าง']], 1)}<h3>สีภาพ</h3>${seg('grade', [['none', 'สีเดิม'], ['bright', 'สว่างขึ้น'], ['clean', 'สะอาดตา'], ['warm', 'อุ่น'], ['vivid', 'สีสด']])}<h3>ตอนเปลี่ยนประโยค</h3>${seg('transition', [['cut', 'ตัดตรง'], ['flash', 'แฟลชขาว'], ['dip', 'จางจากดำ']])}`,
 };
 act.tab = b => { tab = b.dataset.v; keepFocus(draw, `[data-act=tab][data-v="${tab}"]`) };
 act.chip = b => { cfg.brief = (cfg.brief ? cfg.brief.trim() + ' ' : '') + b.dataset.v; save(); draw() };
@@ -166,11 +166,19 @@ act.jd = async b => { if (sure(b)) { await api('DELETE', '/jobs/' + b.dataset.id
 let rv;
 act.review = async b => { rv = await api('GET', '/jobs/' + b.dataset.id); vReview() };
 const warn = c => c?.length ? h`<div class="w">${c.map(x => `${x.word}: ${x.why}`).join(', ')}</div>` : '';
+const shotUrl = (n, l) => { const m = rv.cfg.media[l.clip]; return m ? `/api/media/${m.id}/frame?t=${l.start}` : '' };
+act.shot = b => {
+  const [n, i] = b.dataset.v.split('.').map(Number), all = rv.cfg.media.flatMap((x, c) => { const m = media.find(y => y.id === x.id); if (!m) return []; const k = m.kind === 'image' ? 1 : Math.min(12, Math.max(1, Math.ceil(m.duration / 2))); return Array.from({ length: k }, (_, j) => ({ c, id: m.id, t: +(m.duration * j / k).toFixed(1) })) });
+  sheet(`เลือกภาพของประโยคที่ ${i + 1}`, h`<p>${rv.plan[n].lines[i].text}</p><div class="shots">${all.map(s => h`<button class="pick" data-act="setshot" data-v="${n}.${i}.${s.c}" data-t="${s.t}" aria-label="วิดีโอที่ ${s.c + 1} วินาทีที่ ${s.t}"><img src="/api/media/${s.id}/frame?t=${s.t}" alt="" loading="lazy"><span>${s.t} วิ</span></button>`)}</div>`, h`<button class="btn" data-act="backreview">กลับไปบท</button>`);
+  $('#sheet').scrollTop = 0;
+};
+act.backreview = () => vReview();
+act.setshot = b => { const [n, i, c] = b.dataset.v.split('.').map(Number); Object.assign(rv.plan[n].lines[i], { clip: c, start: +b.dataset.t, pinned: true }); vReview(); $(`[data-act=shot][data-v="${n}.${i}"]`)?.focus() };
 function vReview() {
   sheet('ตรวจบทก่อนตัด', h`${rv.plan.map((c, n) => h`${rv.plan.length > 1 ? h`<h2 style="margin-top:${n ? 28 : 0}px">คลิปที่ ${n + 1}${c.angle ? ': ' + c.angle : ''}</h2>` : ''}
   <div class="g2"><label class="f">พาดหัว<input data-rv="${n}.headline" value="${c.headline}" maxlength="60"></label><label class="f">ลุค<select data-rv="${n}.theme">${B.looks.map(l => h`<option value="${l.id}" ${l.id === c.theme ? 'selected' : ''}>${l.name}</option>`)}</select></label></div>${c.reason ? h`<p class="m" style="margin-top:8px">${c.reason}</p>` : ''}
   ${rv.cfg.endcard && h`<label class="f" style="margin-top:12px">ข้อความชวนซื้อตอนจบ<input data-rv="${n}.cta" value="${c.cta}" maxlength="30"></label>`}
-  <h3>บทพูด</h3>${c.lines.map((l, i) => h`<div class="ln"><b>${i + 1}</b><textarea rows="2" data-rv="${n}.lines.${i}.text" aria-label="ประโยคที่ ${i + 1}">${l.text}</textarea><input class="lab" data-rv="${n}.lines.${i}.label" value="${l.label}" placeholder="ป้ายบนภาพ" aria-label="ป้ายของประโยคที่ ${i + 1}"><button class="btn sm x del" style="min-height:44px" data-act="rvdel" data-v="${n}.${i}" aria-label="ลบประโยคที่ ${i + 1}">×</button>${warn(rv.checks?.[n]?.[i])}</div>`)}
+  <h3>บทพูด</h3>${c.lines.map((l, i) => h`<div class="ln">${rv.cfg.voice === 'original' ? h`<b>${i + 1}</b>` : h`<button class="shot" data-act="shot" data-v="${n}.${i}" aria-label="เปลี่ยนภาพของประโยคที่ ${i + 1}">${shotUrl(n, l) ? h`<img src="${shotUrl(n, l)}" alt="">` : h`<i>AI เลือกภาพ</i>`}<span>เปลี่ยน</span></button>`}<textarea rows="2" data-rv="${n}.lines.${i}.text" aria-label="ประโยคที่ ${i + 1}">${l.text}</textarea><input class="lab" data-rv="${n}.lines.${i}.label" value="${l.label}" placeholder="ป้ายบนภาพ" aria-label="ป้ายของประโยคที่ ${i + 1}"><button class="btn sm x del" style="min-height:44px" data-act="rvdel" data-v="${n}.${i}" aria-label="ลบประโยคที่ ${i + 1}">×</button>${warn(rv.checks?.[n]?.[i])}</div>`)}
   ${rv.cfg.voice === 'original' ? '' : h`<button class="lnk" data-act="rvadd" data-v="${n}">เพิ่มประโยค</button>`}
   <div class="g2" style="margin-top:12px"><label class="f">แคปชั่น<textarea rows="3" data-rv="${n}.caption">${c.caption}</textarea></label><label class="f">แฮชแท็ก คั่นด้วยเว้นวรรค<textarea rows="3" data-rv="${n}.hashtags">${c.hashtags.map(t => '#' + t).join(' ')}</textarea></label></div>${warn(rv.head_checks?.[n]) && h`<p class="err m">${rv.head_checks[n].map(x => `${x.word}: ${x.why}`).join(', ')}</p>`}`)}`,
     h`<button class="btn" data-act="rvnew">เขียนบทใหม่</button><button class="btn y" data-act="rvok">${{ read: 'ใช้บทนี้ แล้วไปอัดเสียง', dub: 'ใช้บทนี้ แล้วไปพากย์' }[rv.cfg.voice] || 'ใช้บทนี้ ตัดเลย'}</button>`);
@@ -233,20 +241,51 @@ act.delclip = async b => { if (sure(b)) { await api('DELETE', '/clips/' + cur.id
 
 // ---------- ตั้งค่า ----------
 let qr;
+const has = k => B.settings[k]?.set, ok = (t, s) => h`<span class="st ${s ? 'on' : ''}">${t}</span>`;
 function vSet() {
-  const s = B.settings, inp = (k, n, ph = '') => h`<label class="f" style="margin-top:12px">${n}<input data-s="${k}" ${s[k]?.set !== undefined ? new Raw('type="password" autocomplete="off"') : ''} value="${s[k]?.set !== undefined ? '' : s[k]}" placeholder="${s[k]?.set ? 'บันทึกไว้แล้ว ' + s[k].hint : ph}"></label>`;
-  return h`<h1>ตั้งค่า</h1><section><h2>Gemini</h2><p class="m">ใช้เขียนบท เลือกช็อต อ่านภาพสินค้า ถอดเสียง และพากย์ สร้าง key ได้ที่ aistudio.google.com ค่าใช้จ่ายคิดตามบัญชี Google ของคุณ</p>${inp('gemini_key', 'API key')}<div class="g2">${inp('gemini_model', 'โมเดลเขียนบท')}${inp('gemini_tts_model', 'โมเดลเสียง')}</div>${B.ai ? h`<button class="btn sm" style="margin-top:12px" data-act="testai">ทดสอบการเชื่อมต่อ</button>` : ''}</section>
-  <section><h2>Shopee Affiliate</h2><p class="m">ใช้ดึงราคา ค่าคอม ยอดขาย และลิงก์ Affiliate ขอ App ID กับ Secret ได้ในเมนู Open API ของบัญชี Shopee Affiliate</p><div class="g2">${inp('shopee_app_id', 'App ID')}${inp('shopee_secret', 'Secret')}</div></section>
-  <section><h2>ElevenLabs</h2><p class="m">ไม่บังคับ ใช้เมื่ออยากได้เสียงของตัวเองหรือเสียงจากคลัง ElevenLabs</p><div class="g2">${inp('eleven_key', 'API key')}${inp('eleven_voice', 'Voice ID')}</div></section>
-  <section><h2>คำที่ไม่ให้ใช้ในคลิป</h2><label class="f">เพิ่มจากรายการในแอป คั่นด้วยจุลภาค<textarea rows="2" data-s="extra_banned">${s.extra_banned}</textarea></label></section>
+  const s = B.settings, inp = (k, n) => { const sec = s[k]?.set !== undefined; return h`<label class="f" style="margin-top:12px">${n}<input data-s="${k}" ${sec ? new Raw('type="password" autocomplete="off"') : ''} value="${sec ? '' : s[k]}" placeholder="${s[k]?.set ? 'บันทึกไว้แล้ว ' + s[k].hint : ''}"></label>` };
+  const gem = has('gemini_key'), shp = has('shopee_secret') && s.shopee_app_id, elv = has('eleven_key') && s.eleven_voice;
+  const row = (n, d, need, on) => h`<tr><td>${n}<small>${d}</small></td><td>${need}</td><td>${ok(on ? 'พร้อมใช้' : 'ยังไม่ได้ใส่ key', on)}</td></tr>`;
+  const test = (w, on) => h`<div class="row" style="margin-top:14px"><button class="btn sm" data-act="testkey" data-v="${w}">บันทึกแล้วทดสอบ</button>${on ? h`<button class="btn sm del" data-act="clearkey" data-v="${w}">ลบ</button>` : ''}</div>`;
+  const link = (u, t) => h`<a href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`;
+  return h`<h1>ตั้งค่า</h1>
+  <section><h2>อะไรต้องใช้ API key</h2><p class="m">ไม่ใส่ key เลยก็ตัดคลิปได้ โดยกรอกชื่อ ราคา และจุดเด่นสินค้าเอง</p><div class="scroll"><table class="need"><thead><tr><th>ความสามารถ</th><th>ใช้ key ของ</th><th>สถานะ</th></tr></thead><tbody>
+    ${row('ตัดต่อ ซับ ป้าย เพลง ฉากปิดท้าย', 'ทำในเครื่อง ไม่ใช้อินเทอร์เน็ต', 'ไม่ต้องใช้', true)}${row('เสียงพากย์ฟรี', 'ใช้อินเทอร์เน็ต', 'ไม่ต้องใช้', true)}${row('อัดเสียงอ่านหรือพากย์เอง', 'ใช้ไมค์ของ Mac', 'ไม่ต้องใช้', true)}
+    ${row('AI เขียนบทและเลือกช็อต', 'รวมอ่านภาพสินค้า หาจุดเด่น ถอดเสียงพูดเป็นซับ', 'Gemini', gem)}${row('เสียง Gemini และเสียงจำลองของฉัน', 'เป็นธรรมชาติกว่าเสียงฟรี', 'Gemini', gem)}${row('ราคา ค่าคอม ยอดขาย ลิงก์ Affiliate', 'ดึงให้เองจากลิงก์ Shopee', 'Shopee Affiliate', shp)}${row('เสียง ElevenLabs', 'ไม่จำเป็นถ้าใช้ Gemini', 'ElevenLabs', elv)}</tbody></table></div></section>
+  <section><h2>Gemini ${ok(gem ? 'ใส่แล้ว' : 'ยังไม่ได้ใส่', gem)}</h2><p class="m">แนะนำให้ใส่ตัวนี้ก่อน สร้าง key ได้ที่ ${link('https://aistudio.google.com/apikey', 'Google AI Studio')} ค่าใช้จ่ายคิดตามบัญชี Google ของคุณ</p>${inp('gemini_key', 'API key')}<div class="g2">${inp('gemini_model', 'โมเดลเขียนบท')}${inp('gemini_tts_model', 'โมเดลเสียง')}</div>${test('gemini', gem)}
+    <h3>เสียงจำลองของฉัน</h3><p class="m">อัดเสียงตัวเองแล้วให้ Gemini พากย์แทน ใช้ได้เฉพาะเสียงของคุณเอง เสียงที่อัดจะส่งไปเก็บที่ Google</p>${B.voices.map(v => h`<div class="tg"><span>${v.name}</span><button class="btn sm del" data-act="delvoice" data-id="${v.id}">ลบ</button></div>`)}<button class="btn sm" style="margin-top:8px" data-act="clone" ${gem ? '' : 'disabled'}>${gem ? 'สร้างเสียงของฉัน' : 'ใส่ Gemini API key ก่อน'}</button></section>
+  <section><h2>Shopee Affiliate ${ok(shp ? 'ใส่แล้ว' : 'ยังไม่ได้ใส่', shp)}</h2><p class="m">ขอ App ID กับ Secret ได้ในเมนู Open API ของ ${link('https://affiliate.shopee.co.th', 'Shopee Affiliate')}</p><div class="g2">${inp('shopee_app_id', 'App ID')}${inp('shopee_secret', 'Secret')}</div>${test('shopee', shp)}</section>
+  <section><h2>ElevenLabs ${ok(elv ? 'ใส่แล้ว' : 'ไม่บังคับ', elv)}</h2><p class="m">ใช้เมื่ออยากได้เสียงจากคลัง ${link('https://elevenlabs.io', 'ElevenLabs')}</p><div class="g2">${inp('eleven_key', 'API key')}${inp('eleven_voice', 'Voice ID')}</div>${inp('eleven_model', 'โมเดล')}${test('eleven', elv)}</section>
+  <section><h2>การตัดคลิป</h2><label class="tg"><span>ถามก่อนตัดทุกครั้ง<small>แสดงสรุปการตั้งค่าก่อนเริ่ม</small></span><input type="checkbox" role="switch" data-chg="ask" ${store.get('noask') ? '' : 'checked'}></label>${tog('review', 'หยุดให้ตรวจบทก่อน')}<label class="f" style="margin-top:10px">คำที่ไม่ให้ใช้ในคลิป คั่นด้วยจุลภาค<textarea rows="2" data-s="extra_banned">${s.extra_banned}</textarea></label></section>
   <button class="btn y" data-act="saveset">บันทึกการตั้งค่า</button>
   <section style="margin-top:28px"><h2>ใช้จากมือถือ Android</h2>${B.local ? h`<p>ต่อ WiFi เดียวกับ Mac แล้วสแกนด้วยกล้อง QR ใช้ได้ครั้งเดียวและหมดอายุใน 10 นาที</p>${qr ? h`<div class="qr">${new Raw(qr.svg)}</div><p class="m">${qr.url}</p>` : h`<button class="btn dark" data-act="pair">สร้าง QR</button>`}` : h`<p class="m">เครื่องนี้เชื่อมกับ Mac อยู่</p>`}
   ${B.devices.map(d => h`<div class="tg"><span>${d.name}<small>เชื่อมเมื่อ ${new Date(d.created * 1000).toLocaleString('th-TH')}</small></span><button class="btn sm del" data-act="unpair" data-id="${d.id}">ยกเลิก</button></div>`)}</section>
-  <p class="m">วิดีโอ คลิป และเสียงใช้พื้นที่ ${mb(B.storage)} ลบวิดีโอต้นฉบับได้จาก "ไฟล์ที่เคยใช้" ในหน้าสร้าง</p>${B.local ? h`<button class="btn" data-act="quit">ปิดโปรแกรม</button>` : ''}`;
+  <p class="m">key เก็บไว้ใน Mac เครื่องนี้โดยไม่ได้เข้ารหัส วิดีโอ คลิป และเสียงใช้พื้นที่ ${mb(B.storage)} ลบวิดีโอต้นฉบับได้จาก "ไฟล์ที่เคยใช้" ในหน้าสร้าง</p>${B.local ? h`<button class="btn" data-act="quit">ปิดโปรแกรม</button>` : ''}`;
 }
+const saveSet = async () => { const d = {}; $$('[data-s]').forEach(i => { if (i.type !== 'password' || i.value) d[i.dataset.s] = i.value }); Object.assign(B, await api('PUT', '/settings', d)) };
+act.testkey = async b => { b.disabled = true; b.textContent = 'กำลังทดสอบ'; try { await saveSet(); await api('POST', '/settings/test', { what: b.dataset.v }); toast({ gemini: 'Gemini', shopee: 'Shopee Affiliate', eleven: 'ElevenLabs' }[b.dataset.v] + ' ใช้ได้') } finally { draw() } };
+act.clearkey = async b => { if (!sure(b)) return; const k = { gemini: ['gemini_key'], shopee: ['shopee_app_id', 'shopee_secret'], eleven: ['eleven_key', 'eleven_voice'] }[b.dataset.v]; Object.assign(B, await api('PUT', '/settings', Object.fromEntries(k.map(x => [x, ''])))); draw(); toast('ลบ key แล้ว') };
+act.delvoice = async b => { if (sure(b)) { Object.assign(B, await api('DELETE', '/voices/' + b.dataset.id)); if (cfg.engine === 'gemini' && !B.engines.find(x => x.id === 'gemini').voices.some(v => v.id === cfg.voice_name)) { cfg.voice_name = B.engines.find(x => x.id === 'gemini').voices[0].id; save() } draw() } };
+// เสียงจำลอง
+let cl;
+act.clone = () => { cl = { name: 'เสียงของฉัน', done: {}, on: '' }; vClone() };
+function vClone() {
+  const live = isSecureContext && navigator.mediaDevices, part = (k, t, x) => h`<h3>${t}${cl.done[k] ? h` ${ok('อัดแล้ว ' + cl.done[k] + ' วิ', 1)}` : ''}</h3><p class="prompt" style="font-size:19px;padding:18px">${x}</p>${live ? h`<button class="btn ${cl.on === k ? 'rec' : 'dark'}" data-act="clrec" data-v="${k}" ${cl.on && cl.on !== k ? 'disabled' : ''}>${cl.on === k ? 'หยุดอัด' : cl.done[k] ? 'อัดใหม่' : 'เริ่มอัด'}</button>` : h`<label class="btn dark">เลือกไฟล์เสียง<input type="file" hidden accept="audio/*" data-chg="clfile" data-k="${k}"></label>`}`;
+  sheet('สร้างเสียงของฉัน', h`<p class="m">อัดในห้องเงียบ ใช้ไมค์และที่เดิมทั้งสองช่วง ต้องเป็นเจ้าของเสียงและอายุ 18 ปีขึ้นไป</p>${part('sample', 'ตัวอย่างเสียง 10 ถึง 30 วินาที', 'สวัสดี วันนี้มีของน่าใช้มาให้ดูกันอีกแล้ว ชิ้นนี้หยิบจับถนัดมือ น้ำหนักเบา พกไปไหนก็สะดวก ลองดูรายละเอียดใกล้ๆ กัน แล้วจะรู้ว่าทำไมถึงอยากมีติดบ้านไว้สักชิ้น ใครกำลังหาของขวัญให้คนพิเศษ ชิ้นนี้ก็น่ารักไม่แพ้ใครเลย')}${part('consent', 'คำยินยอมที่ Google กำหนด', B.consent)}<label class="f" style="margin-top:18px">ชื่อเสียง<input id="clname" maxlength="30" value="${cl.name}"></label>`, h`<button class="btn y" data-act="clsend" ${cl.done.sample && cl.done.consent && !cl.on ? '' : 'disabled'}>ส่งให้ Google สร้างเสียง</button>`);
+}
+const keepName = () => { cl.name = $('#clname')?.value ?? cl.name };
+const sendDraft = async (k, blob) => { toast('กำลังตรวจเสียง'); try { cl.done[k] = (await api('PUT', '/voices/draft/' + k, blob)).seconds; toast('อัดแล้ว') } finally { if ($('#clname')) { keepName(); vClone() } } };
+chg.clfile = i => sendDraft(i.dataset.k, i.files[0]);
+act.clrec = async b => {
+  if (mr?.state === 'recording') return mr.stop();
+  let s; try { s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } }) } catch { return toast('อนุญาตให้ใช้ไมค์ในเบราว์เซอร์ก่อน') }
+  const k = b.dataset.v, parts = []; mr = new MediaRecorder(s); mr.ondataavailable = x => parts.push(x.data);
+  mr.onstop = () => { s.getTracks().forEach(t => t.stop()); cl.on = ''; sendDraft(k, new Blob(parts, { type: mr.mimeType })).catch(x => toast(x.message)) };
+  mr.start(); cl.on = k; keepName(); vClone();
+};
+act.clsend = async b => { keepName(); b.disabled = true; b.textContent = 'กำลังสร้างเสียง'; try { const r = await api('POST', '/voices', { name: cl.name }); Object.assign(B, { engines: r.engines, voices: r.voices }); Object.assign(cfg, { engine: 'gemini', voice_name: r.voice.voice }); save(); act.close(); draw(); toast('ใช้เสียงของคุณพากย์ได้แล้ว') } catch (x) { vClone(); throw x } };
 act.quit = async () => { const n = jobs.filter(j => j.status === 'running').length; await api('POST', '/quit'); B = null; $('#nav').innerHTML = ''; $('#view').innerHTML = h`<section class="empty"><h2>ปิดโปรแกรมแล้ว</h2><p>${n ? 'งานที่ค้างจะทำต่อเมื่อเปิดครั้งหน้า ' : ''}เปิดใหม่ได้จากไอคอนป้ายคลิป</p></section>` };
-act.saveset = async () => { const d = {}; $$('[data-s]').forEach(i => { if (i.type !== 'password' || i.value) d[i.dataset.s] = i.value }); Object.assign(B, await api('PUT', '/settings', d)); draw(); toast('บันทึกการตั้งค่าแล้ว') };
-act.testai = async b => { b.disabled = true; b.textContent = 'กำลังทดสอบ'; try { await api('POST', '/settings/test'); toast('Gemini พร้อมใช้') } finally { draw() } };
+act.saveset = async () => { await saveSet(); draw(); toast('บันทึกการตั้งค่าแล้ว') };
 act.pair = async () => { qr = await api('POST', '/pair'); draw() };
 act.unpair = async b => { await api('DELETE', '/devices/' + b.dataset.id); B.devices = B.devices.filter(d => d.id !== b.dataset.id); draw() };
 

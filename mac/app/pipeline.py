@@ -10,9 +10,9 @@ canceled = set()
 
 DEFAULT = dict(media=[], product_id="", brief="", mode="voice", voice="ai", engine="edge", voice_name="", speed=1.1, count=1, length=20,
                theme="auto", headline="", closing="", head=True, subs=True, labels=True, numbers=True, price_tag=True, endcard=True, backdrop=False,
-               music="auto", music_vol=0.7, sfx="light", review=True, fit="auto", grade="none", learn=False, cut_flubs=True)
+               music="auto", music_vol=0.7, sfx="light", review=True, fit="auto", grade="none", learn=False, cut_flubs=True, transition="cut")
 CHOICES = dict(mode={"voice", "hq", "multi", "fast"}, voice={"ai", "mix", "original", "read", "dub", "none"}, engine={"edge", "gemini", "eleven"},
-               theme={"auto", *ai.THEMES}, sfx={"none", "light", "full"}, fit={"auto", "cover", "blur"}, grade=set(render.GRADE))
+               theme={"auto", *ai.THEMES}, sfx={"none", "light", "full"}, fit={"auto", "cover", "blur"}, grade=set(render.GRADE), transition=set(render.CUT))
 
 
 def clean(cfg):

@@ -14,9 +14,14 @@ LOOKS = {
     "soft":  dict(name="การ์ดขาวนุ่ม", font="Mitr SemiBold", head="4A3340", box="FFFFFF", sub="FFFFFF", acc="F7D9DF", acct="4A3340", r=36, music="soft"),
     "tech":  dict(name="ไอทีเข้ม", font="Kanit Medium", head="FFFFFF", box="101B2D", sub="FFFFFF", acc="39D0FF", acct="08121F", r=4, music="cool"),
     "fresh": dict(name="สดใส", font="Mitr SemiBold", head="FFFFFF", box="0A8F5B", sub="FFFFFF", acc="FFC93C", acct="173A2A", r=28, music="drive"),
+    "night": dict(name="ม่วงกลางคืน", font="Mitr SemiBold", head="FFFFFF", box="4B2BD6", sub="FFFFFF", acc="FF7AC6", acct="2A0F3D", r=40, music="cool"),
+    "plain": dict(name="เรียบ ไม่มีกล่อง", font="Kanit SemiBold", head="FFFFFF", box="", sub="FFFFFF", acc="FFFFFF", acct="14213A", r=8, music="soft"),
 }
 GRADE = {"none": "", "bright": "eq=brightness=0.04:contrast=1.04:saturation=1.08,", "warm": "colorbalance=rs=.05:gs=.01:bs=-.06:rm=.03:bm=-.03,eq=saturation=1.05,",
          "vivid": "eq=contrast=1.1:saturation=1.25,", "clean": "colorbalance=rs=-.02:bs=.03,eq=brightness=0.03:contrast=1.06,"}
+
+CUT = {"cut": "", "flash": "fade=t=in:d=0.16:color=white,", "dip": "fade=t=in:d=0.2,"}
+LINE = r"\bord5\blur0.6\3c&H1A1A1A&\shad2\4c&H000000&\4a&H70&"
 
 
 # ---------- เส้นเวลา ----------
@@ -87,19 +92,19 @@ def pick_shots(tl, total, sources, cfg):
             elif j == 0 and l and l.get("clip") is not None and l["clip"] < len(sources):
                 i = l["clip"]
                 a = min(l["start"], max(0, sources[i]["duration"] - need)) if sources[i]["kind"] == "video" else 0.0
-                if overlap(i, a, a + need) > need * 0.6:
+                if not l.get("pinned") and overlap(i, a, a + need) > need * 0.6:  # ช็อตที่ผู้ใช้เลือกเองไม่ถูกเปลี่ยน
                     i, a = best(need, i)
             else:
                 i, a = best(need)
             used.append((i, a, a + need))
-            shots.append({"src": i, "start": a, "frames": n, "punch": bool(shots) and shots[-1]["src"] == i and not shots[-1]["punch"]})
+            shots.append({"src": i, "start": a, "frames": n, "punch": bool(shots) and shots[-1]["src"] == i and not shots[-1]["punch"], "head": j == 0 and f0 > 0})
             last = i
     return shots
 
 
 def render_shot(shot, src, dst, cfg, stop):
     n, need = shot["frames"], shot["frames"] / FPS
-    grade = GRADE.get(cfg.get("grade", "none"), "")
+    grade = GRADE.get(cfg.get("grade", "none"), "") + (CUT.get(cfg.get("transition"), "") if shot["head"] else "")
     portrait = src["w"] and src["w"] / max(1, src["h"]) < 0.8
     blur = cfg.get("fit") == "blur" or (cfg.get("fit", "auto") == "auto" and not portrait)
     z = 1.12 if shot["punch"] and cfg["mode"] != "hq" else 1.0
@@ -168,17 +173,19 @@ def draw_text(plan, tl, total, cfg, product, path):
     """คืนเวลาเอฟเฟกต์เสียง [(t, ชื่อ)]"""
     L, a, cues = LOOKS[plan["theme"]], Ass(), []
     font, talk = L["font"], tl[-1]["f1"] / FPS
-    soft = plan["theme"] == "soft"
+    soft = plan["theme"] in ("soft", "plain")
+    chip, chipt = (L["box"], L["head"]) if L["box"] else (L["acc"], L["acct"])
     # พาดหัว: พื้นที่ปลอดภัยบน (หลบปุ่มแอปและแคปชั่นล่าง)
     if cfg.get("head", True) and plan["headline"]:
-        ls, size = textth.fit(plan["headline"], font, 104, 800, 2, 60)
+        ls, size = textth.fit(plan["headline"], font, 104 if L["box"] else 120, 800, 2, 60)
         lh = size * 0.98
         w = max(textth.width(x, font, size) for x in ls) + 88
         h = lh * len(ls) + 40
         x, y, b = (W - w) / 2, 250, min(talk, max(3.2, talk * 0.45))
         if soft:
-            anim = r"\fad(350,350)"
-            a.box(4, 0, b, x, y, w, h, L["r"], L["box"], anim, 0x14)
+            anim = r"\fad(350,350)" + ("" if L["box"] else LINE)
+            if L["box"]:
+                a.box(4, 0, b, x, y, w, h, L["r"], L["box"], anim, 0x14)
         else:
             anim = r"\fad(0,180)"
             for i, (dx, al) in enumerate(((-70, 0x90), (18, 0x30))):  # เด้งเข้า 2 เฟรมก่อนนิ่ง
@@ -200,7 +207,7 @@ def draw_text(plan, tl, total, cfg, product, path):
                 if cfg.get("backdrop"):
                     w = textth.width(c, font, size) + 56
                     a.box(1, t, t + d, (W - w) / 2, 1338 - 50, w, 100, 18, "000000", "", 0x66)
-                a.text(3, t, t + d, W / 2, 1338, c, font, size, L["sub"], pop + r"\bord5\blur0.6\3c&H1A1A1A&\shad2\4c&H000000&\4a&H70&")
+                a.text(3, t, t + d, W / 2, 1338, c, font, size, L["sub"], pop + LINE)
                 t += d
         # ลำดับ + ป้ายจุดเด่น (ฝั่งซ้าย ใต้พาดหัว)
         num = l["number"] if cfg.get("numbers", True) else 0
@@ -214,8 +221,8 @@ def draw_text(plan, tl, total, cfg, product, path):
             def T(px, py, t, c, layer=7):
                 a.add(layer, st, e2, rf"\an5{mv(px, py)}\fn{font}\fs{size}\1c{col(c)}\bord0\shad0", esc(t))
             if num:
-                B(x, y, 96, 96, 48 if L["r"] > 20 else L["r"], L["box"])
-                T(x + 48, y + 48, str(num), L["head"])
+                B(x, y, 96, 96, 48 if L["r"] > 20 else L["r"], chip)
+                T(x + 48, y + 48, str(num), chipt)
                 x += 108
             if lab:
                 (lab, *_), size = textth.fit(lab, font, size, W - x - 230, 1, 40)
@@ -279,8 +286,8 @@ def end_card(plan, product, image, dst, ass, t0):
         a.text(1, t0, t1, 200, yy + 48, f"฿{lo:,.0f}" + (f" - {hi:,.0f}" if hi and hi > lo else ""), font, 104, "D60028", r"\fad(250,0)", 4)
     by = y + ch + 36
     ls, size = textth.fit(plan["cta"], font, 100, 660, 1, 60)
-    d.rounded_rectangle((160, by, 920, by + 150), max(8, L["r"]), rgb(L["box"]) + (255,))
-    a.text(1, t0, t1, W / 2, by + 75, ls[0], font, size, L["head"], r"\fad(250,0)")
+    d.rounded_rectangle((160, by, 920, by + 150), max(8, L["r"]), rgb(L["box"] or L["acc"]) + (255,))
+    a.text(1, t0, t1, W / 2, by + 75, ls[0], font, size, L["head"] if L["box"] else L["acct"], r"\fad(250,0)")
     im.save(dst)
     a.save(ass)
 

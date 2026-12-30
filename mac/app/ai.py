@@ -36,6 +36,8 @@ def request(url, key_header, body, timeout=120, tries=3):
                 msg = r.json()["error"]["message"]
             except Exception:
                 msg = r.text
+            if "api key" in str(msg).lower():
+                raise AIError("API key ใช้ไม่ได้ ตรวจในหน้าตั้งค่า")
             raise AIError(f"บริการ AI ตอบกลับ {r.status_code}: {str(msg)[:200]}")
         return r
 
@@ -82,7 +84,7 @@ def product_text(p):
 
 
 ANGLES = ["ปัญหาที่เจอแล้วสินค้านี้ช่วย", "โชว์จุดเด่นทีละข้อ", "เหมาะกับใครและใช้ตอนไหน", "พาดูรายละเอียดของใกล้ๆ", "ไอเดียของขวัญหรือของติดบ้าน"]
-THEMES = ("tag", "soft", "tech", "fresh")
+THEMES = ("tag", "soft", "tech", "fresh", "night", "plain")
 
 
 def char_budget(seconds, speed=1.0):
@@ -101,10 +103,10 @@ def write_plan(cfg, product, frames, durations, winners=None):
         ask += "\nคลิปก่อนหน้าที่ผลงานดี (เรียนรู้สไตล์ ห้ามลอกข้อความ): " + json.dumps(winners, ensure_ascii=False)
     ask += """
 รูปแบบ JSON:
-{"clips":[{"angle":"มุมเล่า","theme":"tag|soft|tech|fresh","reason":"เหตุผลที่เลือกลุคนี้สั้นๆ","headline":"พาดหัวบนคลิป ไม่เกิน 32 ตัวอักษร",
+{"clips":[{"angle":"มุมเล่า","theme":"tag|soft|tech|fresh|night|plain","reason":"เหตุผลที่เลือกลุคนี้สั้นๆ","headline":"พาดหัวบนคลิป ไม่เกิน 32 ตัวอักษร",
 "lines":[{"text":"ประโยคพูด","clip":0,"start":1.5,"label":"ป้ายจุดเด่นไม่เกิน 14 ตัวอักษร หรือว่าง","number":0,"price":false}],
 "cta":"ชวนซื้อตอนจบ ไม่เกิน 20 ตัวอักษร","caption":"แคปชั่น 1-3 ประโยค","hashtags":["ไม่ต้องมี #","5-7 แท็ก"]}]}
-theme: tag=ของใช้/คุ้มค่า soft=ความงาม/ของขวัญ/แฟชั่น tech=ไอที/รถ/อุปกรณ์ fresh=อาหาร/บ้าน/เด็ก
+theme: tag=ของใช้/คุ้มค่า soft=ความงาม/ของขวัญ/แฟชั่น tech=ไอที/รถ/อุปกรณ์ fresh=อาหาร/บ้าน/เด็ก night=บันเทิง/ปาร์ตี้ plain=ภาพสวยอยู่แล้ว
 clip และ start คือช็อตที่ภาพตรงกับประโยค ดูจากเฟรมที่แนบ กระจายช็อตไม่ให้ซ้ำ
 label ใส่เฉพาะบรรทัดที่พูดจุดเด่น number ใส่ 1,2,3 เฉพาะตอนไล่ข้อ นอกนั้น 0 price=true เฉพาะบรรทัดที่พูดราคา"""
     parts = [ask]
@@ -190,6 +192,8 @@ def normalize(plan, cfg, durations, default_theme="tag"):
             x = {"text": _s(l["text"], 400), "clip": ci, "start": st, "label": _s(l.get("label"), 30), "number": no, "price": bool(l.get("price"))}
             if l.get("dur"):
                 x["dur"] = float(l["dur"])
+            if l.get("pinned") and ci is not None:
+                x["pinned"] = True
             lines.append(x)
         if not lines:
             continue
@@ -241,5 +245,5 @@ flub=true ถ้าช่วงนั้นพูดผิด พูดค้า
 
 def meta_for_transcript(texts, product, cfg):
     return gemini([f"""จากบทพูดในคลิปนี้ เขียนส่วนประกอบคลิป บรีฟ: {cfg.get('brief') or 'ไม่มี'}
-{{"headline":"ไม่เกิน 32 ตัวอักษร","theme":"tag|soft|tech|fresh","reason":"","cta":"","caption":"","hashtags":[]}}""",
+{{"headline":"ไม่เกิน 32 ตัวอักษร","theme":"tag|soft|tech|fresh|night|plain","reason":"","cta":"","caption":"","hashtags":[]}}""",
                    "ข้อมูลสินค้า: " + product_text(product), json.dumps(texts, ensure_ascii=False)], SYSTEM)

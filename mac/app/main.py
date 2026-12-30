@@ -128,7 +128,7 @@ def boot(req: Request):
     return {"settings": db.public_settings(), "engines": tts.engines(), "ai": ai.ready(), "local": bool(is_local(req)), "defaults": pipeline.DEFAULT,
             "looks": [{"id": k, "name": v["name"], "box": v["box"], "head": v["head"], "acc": v["acc"], "acct": v["acct"], "r": v["r"]} for k, v in render.LOOKS.items()],
             "tracks": sounds.names() + [{"id": t["id"], "name": t["name"], "own": True} for t in db.all("track")],
-            "recipes": db.all("recipe"), "products": db.all("product")[:50], "devices": db.all("device"), "storage": size}
+            "recipes": db.all("recipe"), "voices": db.all("voice"), "consent": tts.CONSENT, "products": db.all("product")[:50], "devices": db.all("device"), "storage": size}
 
 
 @app.put("/api/settings")
@@ -140,9 +140,56 @@ def put_settings(d: dict = Body(...)):
 
 
 @app.post("/api/settings/test")
-def test_ai():
-    ai.gemini(['ตอบ {"ok":true}'], temperature=0)
+def test_key(d: dict = Body(...)):
+    what = d.get("what")
+    if what == "gemini":
+        ai.gemini(['ตอบ {"ok":true}'], temperature=0)
+    elif what == "shopee":
+        product.shopee_ping()
+    elif what == "eleven":
+        tts.eleven_ping()
+    else:
+        raise HTTPException(400, "ไม่รู้จักบริการนี้")
     return {"ok": True}
+
+
+@app.put("/api/voices/draft/{part}")
+async def voice_draft(part: str, req: Request):
+    if part not in ("sample", "consent"):
+        raise HTTPException(404, "ไม่พบรายการนี้")
+    data = await body(req, 60_000_000)
+    def work():
+        raw, out = db.CACHE / f"draft_{part}.in", db.CACHE / f"draft_{part}.wav"
+        try:
+            raw.write_bytes(data)
+            secs = len(media.load_audio(raw)) / media.SR
+            if part == "sample" and not 10 <= secs <= 30.5:
+                raise media.MediaError(f"ตัวอย่างเสียงต้องยาว 10 ถึง 30 วินาที รอบนี้ได้ {secs:.0f} วินาที")
+            if secs < 3:
+                raise media.MediaError("เสียงสั้นเกินไป อ่านให้ครบประโยค")
+            media.run(["-i", raw, "-vn", "-ac", 1, "-ar", 24000, "-c:a", "pcm_s16le", "-t", 30, out])
+            return {"seconds": round(secs, 1)}
+        finally:
+            raw.unlink(missing_ok=True)
+    return await run_in_threadpool(work)
+
+
+@app.post("/api/voices")
+def add_voice(d: dict = Body(...)):
+    fs = [db.CACHE / f"draft_{p}.wav" for p in ("sample", "consent")]
+    if not all(f.exists() for f in fs):
+        raise HTTPException(400, "อัดเสียงให้ครบทั้งสองช่วงก่อน")
+    name = str(d.get("name") or "").strip()[:30] or "เสียงของฉัน"
+    v = db.add("voice", {"name": name, "voice": tts.clone(name, *(f.read_bytes() for f in fs))})
+    for f in fs:
+        f.unlink(missing_ok=True)
+    return {"voice": v, "engines": tts.engines(), "voices": db.all("voice")}
+
+
+@app.delete("/api/voices/{id}")
+def del_voice(id: str):
+    db.delete("voice", id)
+    return {"engines": tts.engines(), "voices": db.all("voice")}
 
 
 @app.post("/api/voice/sample")
@@ -249,6 +296,20 @@ def save_image(data, near=None):
 @app.get("/api/media")
 def list_media():
     return [strip(m) for m in db.all("media")]
+
+
+@app.get("/api/media/{id}/frame")
+def media_frame(id: str, t: float = 0):
+    """ภาพ ณ เวลาหนึ่งของวิดีโอ สำหรับเลือกช็อต"""
+    m = need("media", id)
+    t = min(max(0.0, t if t == t else 0.0), max(0.0, m["duration"] - 0.1))
+    f = db.CACHE / f"f_{m['id']}_{round(t * 10)}.jpg"
+    if not f.exists():
+        data = media.frame(db.MEDIA / m["file"], t, 240, m)
+        if not data:
+            raise HTTPException(404, "ไม่พบภาพ")
+        f.write_bytes(data)
+    return FileResponse(f, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
 
 @app.delete("/api/media/{id}")

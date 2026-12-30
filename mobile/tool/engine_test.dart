@@ -170,6 +170,10 @@ Future<void> main(List<String> a) async {
   j = await done('gemini', await go([A, B], {'engine': 'gemini', 'voice_name': await ai.cloneVoice('ฉัน', File('$t/v.wav'), File('$t/v.wav'))}));
   check(j['plan'][0]['theme'] == 'night' && j['plan'][0]['lines'].length == 2 && j['plan'][0]['cta'] == 'รีบเลย', j['plan']);
   check(seen.any((x) => jsonEncode(x.$2).contains('voice_1')) && seen.any((x) => jsonEncode(x.$2).contains('inline_data')), 'requests');
+  cfgS.addAll({'shopee_app_id': '1', 'shopee_secret': 's', 'eleven_key': 'k', 'eleven_voice': 'v'});
+  for (final w in ['gemini', 'shopee', 'eleven']) {
+    await ai.check(w);
+  }
   // ปิดแล้วเปิดใหม่ ข้อมูลต้องอยู่ แม้ไฟล์หลักเสีย
   File(db.path('db', 'clip.json')).writeAsStringSync('{พัง');
   check(Store(root).all('clip').length >= db.all('clip').length - 1 && Directory(db.path('work')).listSync().isEmpty, 'store');

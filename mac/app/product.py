@@ -66,10 +66,10 @@ def shopee_sign(app, secret, ts, payload):
     return hashlib.sha256(f"{app}{ts}{payload}{secret}".encode()).hexdigest()
 
 
-def shopee_api(item_id):
+def shopee_api(item_id=None):
     app, secret = setting("shopee_app_id"), setting("shopee_secret")
-    q = ("{productOfferV2(itemId:%d,limit:1){nodes{itemId productName priceMin priceMax commissionRate commission "
-         "sales ratingStar imageUrl offerLink productLink shopName}}}" % int(item_id))
+    q = ("{productOfferV2(%slimit:1){nodes{itemId productName priceMin priceMax commissionRate commission "
+         "sales ratingStar imageUrl offerLink productLink shopName}}}" % (f"itemId:{int(item_id)}," if item_id else ""))
     payload = json.dumps({"query": q}, separators=(",", ":"))
     ts = int(time.time())
     r = httpx.post("https://open-api.affiliate.shopee.co.th/graphql", content=payload.encode(), timeout=20, headers={
@@ -88,6 +88,16 @@ def shopee_api(item_id):
             "commission_rate": round(rate * 100, 2) if rate is not None else None, "commission": num(n.get("commission")),
             "sold": num(n.get("sales")), "rating": num(n.get("ratingStar")), "image_url": n.get("imageUrl"),
             "link": n.get("offerLink") or n.get("productLink"), "shop": n.get("shopName")}
+
+
+def shopee_ping():
+    """ตรวจว่า App ID กับ Secret ใช้ได้ โดยขอสินค้ามา 1 ชิ้น"""
+    if not (setting("shopee_app_id") and setting("shopee_secret")):
+        raise ProductError("ใส่ทั้ง App ID และ Secret ก่อน")
+    try:
+        shopee_api()
+    except httpx.HTTPError as e:
+        raise ProductError("ต่อ Shopee Affiliate API ไม่ได้ ตรวจ App ID กับ Secret") from e
 
 
 def parse_page(text):

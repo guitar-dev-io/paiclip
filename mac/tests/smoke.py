@@ -78,6 +78,8 @@ with c:
         out[name] = j
     done("ai", go("ai"))
     done("multi", go("multi", mode="multi", count=2, theme="soft", review=False, sfx="full"), 2)
+    done("plain", go("plain", voice="none", theme="plain", transition="dip"))
+    done("night", go("night", voice="none", theme="night", transition="flash"))
     done("none", go("none", voice="none", theme="tech", backdrop=True, grade="vivid"))
     M = [{"id": d["id"]}]
     done("original", go("original", voice="original", theme="fresh")); done("mix", go("mix", voice="mix", mode="fast"))
@@ -98,6 +100,7 @@ with c:
     def post(url, **k):
         seen.append((url, k)); R = lambda d: httpx.Response(200, json=d, request=httpx.Request("POST", url))
         if url.endswith("/interactions"): return R({"steps": [{"type": "model_output", "content": [{"type": "audio", "data": base64.b64encode(rec).decode()}]}]})
+        if url.endswith("/voices"): return R({"id": "voice_abc"})
         if "shopee" in url: return R({"data": {"productOfferV2": {"nodes": [{"productName": "ของ", "priceMin": "353", "priceMax": "810", "commissionRate": "0.12", "commission": "42.36", "sales": 107, "ratingStar": "4.6"}]}}})
         return R({"candidates": [{"content": {"parts": [{"text": json.dumps({"clips": [{"theme": "tech", "headline": "ลมแรงพกง่าย", "caption": "ก", "hashtags": ["#พัดลม"], "lines": [{"text": "พัดลมตัวนี้ปรับได้ 3 ระดับ", "clip": 0, "start": 1, "label": "ปรับ 3 ระดับ"}, {"text": "ราคาเริ่มต้น 199 บาท", "clip": 0, "start": 4, "price": True}]}]})}]}}]})
     old, httpx.post = httpx.post, post
@@ -105,8 +108,22 @@ with c:
     assert "k" * 20 not in c.get("/api/boot").text
     done("gemini", go("gemini")); assert out["gemini"]["plan"][0]["theme"] == "tech" and sum("inline_data" in p for p in seen[0][1]["json"]["contents"][0]["parts"]) >= 2
     assert tts._gemini("ก", "Leda") == rec and product.shopee_api("5")["commission_rate"] == 12
+    for w in ("gemini", "shopee"): ok(c.post("/api/settings/test", headers=H, json={"what": w}))
+    # เสียงจำลอง: สั้นไปต้องไม่ผ่าน อัดครบจึงส่งได้
+    assert c.put("/api/voices/draft/sample", headers=H, content=rec).status_code == 400 and c.post("/api/voices", headers=H, json={}).status_code == 400
+    long = media.wav_bytes(np.tile(media.load_audio(T / "talk.mp4"), (2, 1)))
+    assert 10 < ok(c.put("/api/voices/draft/sample", headers=H, content=long))["seconds"] < 30; ok(c.put("/api/voices/draft/consent", headers=H, content=long))
+    v = ok(c.post("/api/voices", headers=H, json={"name": "ฉัน"})); assert v["engines"][1]["voices"][0]["id"] == "voice_abc"
+    b0 = seen[-1][1]["json"]; assert b0["voice"]["type"] == "replicated" and set(b0["voice"]["replicated"]) == {"source_audio", "consent_audio"}
+    tts._gemini("ก", "voice_abc"); assert seen[-1][1]["json"]["generation_config"]["speech_config"] == [{"voice": "voice_abc"}]
+    ok(c.delete(f"/api/voices/{v['voice']['id']}", headers=H)); tts._gemini("ก", "voice_abc"); assert seen[-1][1]["json"]["generation_config"]["speech_config"] == [{"voice": "Leda"}]
     httpx.post = old
     assert len(db.get("job", j["id"])["cfg"]["media"]) == 1 and pipeline.DEFAULT["media"] == []
+    # เลือกช็อตเอง
+    fr = c.get(f"/api/media/{a['id']}/frame?t=2.5"); assert fr.status_code == 200 and len(fr.content) > 500; assert c.get(f"/api/media/{a['id']}/frame?t=999").status_code == 200
+    pl = ai.normalize({"clips": [{"lines": [{"text": "ก", "clip": 0, "start": 2.5, "pinned": True}, {"text": "ข", "clip": 0, "start": 2.5, "pinned": True}]}]}, pipeline.clean({}), [6.0])[0]
+    tl, tot = render.timeline(pl["lines"], {**pipeline.clean({"length": 6, "endcard": False})}, None)
+    sh = [x for x in render.pick_shots(tl, tot, [{**db.get("media", a["id"]), "role": "auto"}], pipeline.clean({})) if x["start"] == 2.5]; assert len(sh) == 2, sh
     # แผนจาก AI ที่เพี้ยน ต้องไม่ทำให้พัง
     n = ai.normalize({"clips": [{"lines": [{"text": "ก", "clip": "x", "start": None, "number": "z"}, {"text": ""}, 5], "theme": "?"}]}, pipeline.clean({}), [3.0])
     assert n[0]["lines"][0]["clip"] is None and n[0]["theme"] == "tag"

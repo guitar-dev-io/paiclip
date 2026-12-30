@@ -59,6 +59,7 @@ class Net {
       try {
         m = '${jsonDecode(utf8.decode(d))['error']['message']}';
       } catch (_) {}
+      if (m.toLowerCase().contains('api key')) throw AppError('API key ใช้ไม่ได้ ตรวจในหน้าตั้งค่า');
       throw AppError('บริการตอบกลับ $code ${m.length > 200 ? m.substring(0, 200) : m}'.trim());
     }
   }
@@ -141,8 +142,9 @@ class Net {
 
   static String shopeeSign(String app, String secret, int ts, String payload) => sha256.convert(utf8.encode('$app$ts$payload$secret')).toString();
 
-  Future<J?> shopee(String item, String app, String secret) async {
-    final payload = jsonEncode({'query': '{productOfferV2(itemId:$item,limit:1){nodes{itemId productName priceMin priceMax commissionRate commission sales ratingStar imageUrl offerLink productLink shopName}}}'});
+  /// ไม่ใส่ item = ขอสินค้ามา 1 ชิ้นเพื่อตรวจว่า key ใช้ได้
+  Future<J?> shopee(String? item, String app, String secret) async {
+    final payload = jsonEncode({'query': '{productOfferV2(${item == null ? '' : 'itemId:$item,'}limit:1){nodes{itemId productName priceMin priceMax commissionRate commission sales ratingStar imageUrl offerLink productLink shopName}}}'});
     final ts = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final (code, b, _) = await send('POST', Uri.parse('https://open-api.affiliate.shopee.co.th/graphql'),
         {'content-type': 'application/json', 'authorization': 'SHA256 Credential=$app, Timestamp=$ts, Signature=${shopeeSign(app, secret, ts, payload)}'}, utf8.encode(payload));
