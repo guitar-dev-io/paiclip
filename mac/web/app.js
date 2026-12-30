@@ -30,10 +30,10 @@ const tog = (key, n, d) => h`<label class="tg"><span>${n}${d && h`<small>${d}</s
 
 function draw() {
   const live = jobs.filter(j => ['queued', 'running', 'review', 'record'].includes(j.status)).length, un = clips.filter(c => !c.posted).length;
-  $('#nav').innerHTML = [['make', 'สร้าง'], ['jobs', 'งาน', live], ['clips', 'คลิป', un], ['set', 'ตั้งค่า']].map(([k, n, c]) => h`<button data-act="go" data-v="${k}" ${page === k ? new Raw('aria-current="page"') : ''}>${n}${c ? h`<em>${c}</em>` : ''}</button>`).join('');
-  $('#view').innerHTML = { make: vMake, jobs: vJobs, clips: vClips, set: vSet }[page]();
+  $('#nav').innerHTML = [['make', 'สร้าง'], ['jobs', 'งาน', live], ['clips', 'คลิป', un], ['lab', 'Voice Lab'], ['set', 'ตั้งค่า']].map(([k, n, c]) => h`<button data-act="go" data-v="${k}" ${page === k ? new Raw('aria-current="page"') : ''}>${n}${c ? h`<em>${c}</em>` : ''}</button>`).join('');
+  $('#view').innerHTML = { make: vMake, jobs: vJobs, clips: vClips, lab: vLab, set: vSet }[page]();
 }
-act.go = b => { page = b.dataset.v; draw(); scrollTo(0, 0); refresh() };
+act.go = b => { page = b.dataset.v; if (page === 'lab') L = null; draw(); scrollTo(0, 0); refresh() };
 act.set = b => { const k = b.dataset.k, v = b.dataset.v; cfg[k] = typeof B.defaults[k] === 'number' ? +v : v; if (k === 'engine') cfg.voice_name = B.engines.find(x => x.id === v).voices[0].id; if (k === 'mode') cfg.count = v === 'multi' ? Math.max(3, cfg.count) : 1; save(); keepFocus(draw, `[data-act=set][data-k="${k}"][data-v="${v}"]`) };
 chg.tog = i => { cfg[i.dataset.k] = i.checked; save(); keepFocus(draw, `[data-chg=tog][data-k="${i.dataset.k}"]`) };
 function keepFocus(f, sel) { f(); $(sel)?.focus({ preventScroll: true }) }
@@ -76,7 +76,7 @@ function vPhone(sel) {
 const TAB = {
   look: () => h`${seg('theme', [['auto', 'เลือกให้ตามสินค้า'], ...B.looks.map(l => [l.id, l.name])])}<div style="margin-top:12px">${tog('learn', 'เรียนรู้จากผลงาน', 'ใช้สไตล์ของคลิปที่ยอดวิวหรือค่าคอมดี ต้องกรอกยอดในหน้าคลิปก่อน')}${tog('endcard', 'ฉากปิดท้าย 2 วินาที', 'รูปสินค้า ราคา และข้อความชวนซื้อ')}${cfg.endcard && h`<label class="f">ข้อความชวนซื้อตอนจบ<input maxlength="24" data-inp="closing" value="${cfg.closing}" placeholder="เว้นว่างให้ AI คิด เช่น อย่าช้า รีบเลย"></label>`}</div>`,
   voice: () => h`${seg('voice', [['ai', 'AI พากย์', 'AI เขียนบทแล้วอ่านให้'], ['mix', 'AI พากย์ + เสียงเดิม', 'เสียงในวิดีโอเบาลง'], ['original', 'เสียงพูดในวิดีโอ', 'ตัดช่วงเงียบและช่วงพูดผิด'], ['read', 'ฉันอ่านตามบท', 'อัดทีละประโยค'], ['dub', 'ฉันพากย์ทับ', 'ดูภาพแล้วพูดรวดเดียว'], ['none', 'ไม่มีเสียงพูด', 'เพลงกับข้อความ']], 1)}
-    ${['ai', 'mix'].includes(cfg.voice) ? h`<h3>เสียง</h3>${seg('engine', B.engines.map(x => [x.id, x.name, x.ready ? '' : 'ใส่ key ในหน้าตั้งค่า']))}<div class="row" style="margin-top:12px"><select class="grow" style="width:auto" data-inp="voice_name" aria-label="เลือกเสียง">${(B.engines.find(x => x.id === cfg.engine)?.voices || []).map(v => h`<option value="${v.id}" ${v.id === cfg.voice_name ? 'selected' : ''}>${v.name}</option>`)}</select><button class="btn" data-act="sample">ฟังตัวอย่าง</button></div>
+    ${['ai', 'mix'].includes(cfg.voice) ? h`<h3>เสียง</h3>${seg('engine', B.engines.map(x => [x.id, x.name, x.ready ? '' : x.hint || 'ใส่ key ในหน้าตั้งค่า']))}<div class="row" style="margin-top:12px"><select class="grow" style="width:auto" data-inp="voice_name" aria-label="เลือกเสียง">${(B.engines.find(x => x.id === cfg.engine)?.voices || []).map(v => h`<option value="${v.id}" ${v.id === cfg.voice_name ? 'selected' : ''}>${v.name}</option>`)}</select><button class="btn" data-act="sample">ฟังตัวอย่าง</button></div>
     <label class="f" style="margin-top:14px">ความเร็วเสียง <span data-out="speed">${cfg.speed}</span>×<input type="range" min="0.8" max="1.5" step="0.05" value="${cfg.speed}" data-inp="speed"></label>` : ''}
     ${cfg.voice === 'original' ? tog('cut_flubs', 'ตัดช่วงที่พูดผิด', 'ต้องมี Gemini API key') : ''}`,
   music: () => h`${seg('music', [['auto', 'เลือกให้ตามลุค'], ['none', 'ไม่ใส่เพลง'], ...B.tracks.map(t => [t.id, t.name])])}<div class="row" style="margin-top:12px"><label class="btn sm">เพิ่มเพลงของฉัน<input type="file" hidden accept="audio/*" data-chg="track"></label>${B.tracks.find(t => t.own && t.id === cfg.music) ? h`<button class="btn sm del" data-act="deltrack">ลบเพลงนี้</button>` : ''}</div>
@@ -104,7 +104,7 @@ act.cut = b => {
 };
 chg.ask = i => store.set('noask', !i.checked);
 act.start = async b => { b.disabled = true; try { await api('POST', '/jobs', { ...cfg, product_id: prod?.id || '' }); cfg.headline = ''; save(); if ($('#sheet').open) act.close(); page = 'jobs'; await refresh(); draw(); scrollTo(0, 0) } catch (x) { b.disabled = false; throw x } };
-act.recipe = b => { const r = B.recipes.find(x => x.id === b.dataset.id); cfg = { ...B.defaults, ...r.cfg, media: cfg.media, product_id: cfg.product_id }; save(); draw(); toast('ใช้สูตร ' + r.name) };
+act.recipe = b => { const r = B.recipes.find(x => x.id === b.dataset.id); cfg = { ...B.defaults, ...r.cfg, media: cfg.media, product_id: cfg.product_id }; fixEngine(); draw(); toast('ใช้สูตร ' + r.name) };
 act.addrecipe = async () => { const n = $('#rname').value.trim(); if (!n) return toast('ตั้งชื่อสูตรก่อน'); B.recipes.unshift(await api('POST', '/recipes', { name: n, cfg })); draw(); toast('บันทึกสูตรแล้ว') };
 act.delrecipe = async b => { await api('DELETE', '/recipes/' + b.dataset.id); B.recipes = B.recipes.filter(x => x.id !== b.dataset.id); draw() };
 
@@ -178,11 +178,17 @@ function vReview() {
   sheet('ตรวจบทก่อนตัด', h`${rv.plan.map((c, n) => h`${rv.plan.length > 1 ? h`<h2 style="margin-top:${n ? 28 : 0}px">คลิปที่ ${n + 1}${c.angle ? ': ' + c.angle : ''}</h2>` : ''}
   <div class="g2"><label class="f">พาดหัว<input data-rv="${n}.headline" value="${c.headline}" maxlength="60"></label><label class="f">ลุค<select data-rv="${n}.theme">${B.looks.map(l => h`<option value="${l.id}" ${l.id === c.theme ? 'selected' : ''}>${l.name}</option>`)}</select></label></div>${c.reason ? h`<p class="m" style="margin-top:8px">${c.reason}</p>` : ''}
   ${rv.cfg.endcard && h`<label class="f" style="margin-top:12px">ข้อความชวนซื้อตอนจบ<input data-rv="${n}.cta" value="${c.cta}" maxlength="30"></label>`}
-  <h3>บทพูด</h3>${c.lines.map((l, i) => h`<div class="ln">${rv.cfg.voice === 'original' ? h`<b>${i + 1}</b>` : h`<button class="shot" data-act="shot" data-v="${n}.${i}" aria-label="เปลี่ยนภาพของประโยคที่ ${i + 1}">${shotUrl(n, l) ? h`<img src="${shotUrl(n, l)}" alt="">` : h`<i>AI เลือกภาพ</i>`}<span>เปลี่ยน</span></button>`}<textarea rows="2" data-rv="${n}.lines.${i}.text" aria-label="ประโยคที่ ${i + 1}">${l.text}</textarea><input class="lab" data-rv="${n}.lines.${i}.label" value="${l.label}" placeholder="ป้ายบนภาพ" aria-label="ป้ายของประโยคที่ ${i + 1}"><button class="btn sm x del" style="min-height:44px" data-act="rvdel" data-v="${n}.${i}" aria-label="ลบประโยคที่ ${i + 1}">×</button>${warn(rv.checks?.[n]?.[i])}</div>`)}
+  <h3>บทพูด</h3>${c.lines.map((l, i) => h`<div class="ln">${rv.cfg.voice === 'original' ? h`<b>${i + 1}</b>` : h`<button class="shot" data-act="shot" data-v="${n}.${i}" aria-label="เปลี่ยนภาพของประโยคที่ ${i + 1}">${shotUrl(n, l) ? h`<img src="${shotUrl(n, l)}" alt="">` : h`<i>AI เลือกภาพ</i>`}<span>เปลี่ยน</span></button>`}<textarea rows="2" data-rv="${n}.lines.${i}.text" aria-label="ประโยคที่ ${i + 1}">${l.text}</textarea><input class="lab" data-rv="${n}.lines.${i}.label" value="${l.label}" placeholder="ป้ายบนภาพ" aria-label="ป้ายของประโยคที่ ${i + 1}"><button class="btn sm x del" style="min-height:44px" data-act="rvdel" data-v="${n}.${i}" aria-label="ลบประโยคที่ ${i + 1}">×</button>${local() ? h`<div class="row say"><select data-rv="${n}.lines.${i}.emotion" aria-label="อารมณ์ของประโยคที่ ${i + 1}"><option value="">อารมณ์ตามเสียงที่บันทึก</option>${Object.entries(B.emotions).map(([k, x]) => h`<option value="${k}" ${l.emotion === k ? 'selected' : ''}>${x}</option>`)}</select><button class="btn sm" data-act="say" data-v="${n}.${i}">ฟัง</button><button class="btn sm" data-act="say" data-v="${n}.${i}.1">สร้างเสียงใหม่</button></div>` : ''}${warn(rv.checks?.[n]?.[i])}</div>`)}
   ${rv.cfg.voice === 'original' ? '' : h`<button class="lnk" data-act="rvadd" data-v="${n}">เพิ่มประโยค</button>`}
   <div class="g2" style="margin-top:12px"><label class="f">แคปชั่น<textarea rows="3" data-rv="${n}.caption">${c.caption}</textarea></label><label class="f">แฮชแท็ก คั่นด้วยเว้นวรรค<textarea rows="3" data-rv="${n}.hashtags">${c.hashtags.map(t => '#' + t).join(' ')}</textarea></label></div>${warn(rv.head_checks?.[n]) && h`<p class="err m">${rv.head_checks[n].map(x => `${x.word}: ${x.why}`).join(', ')}</p>`}`)}`,
     h`<button class="btn" data-act="rvnew">เขียนบทใหม่</button><button class="btn y" data-act="rvok">${{ read: 'ใช้บทนี้ แล้วไปอัดเสียง', dub: 'ใช้บทนี้ แล้วไปพากย์' }[rv.cfg.voice] || 'ใช้บทนี้ ตัดเลย'}</button>`);
 }
+const local = () => rv.cfg.engine === 'makok' && ['ai', 'mix'].includes(rv.cfg.voice);
+act.say = async b => { // เสียงรายประโยค take ใหม่ = สร้างใหม่เฉพาะประโยคนี้
+  const [n, i, again] = b.dataset.v.split('.').map(Number), l = rv.plan[n].lines[i], t = b.textContent; if (!l.text.trim()) return toast('ใส่ข้อความก่อน');
+  b.disabled = true; b.textContent = 'กำลังสร้าง';
+  try { const take = (l.take || 0) + (again || 0), f = await api('POST', `/jobs/${rv.id}/say`, { ...l, take }); if (take) l.take = take; await new Audio(URL.createObjectURL(f)).play() } finally { b.disabled = false; b.textContent = t }
+};
 act.rvdel = b => { const [n, i] = b.dataset.v.split('.').map(Number); if (rv.plan[n].lines.length < 2) return toast('ต้องเหลืออย่างน้อย 1 ประโยค'); rv.plan[n].lines.splice(i, 1); rv.checks?.[n]?.splice(i, 1); vReview() };
 act.rvadd = b => { rv.plan[b.dataset.v].lines.push({ text: '', label: '', clip: null, start: 0, number: 0, price: false }); vReview() };
 act.rvok = async () => { await jpost(rv.id, 'approve', { plan: rv.plan }); act.close(); toast('รับบทแล้ว กำลังทำต่อ') };
@@ -230,13 +236,14 @@ act.clip = b => {
   <label class="f" style="margin-top:16px">แคปชั่นและแฮชแท็ก<textarea rows="6" id="cap">${capt(c)}</textarea></label><div class="row" style="margin-top:8px"><button class="btn sm" data-act="cpcap">คัดลอกแคปชั่น</button>${c.link ? h`<button class="btn sm" data-act="cp" data-v="${c.link}">คัดลอกลิงก์สินค้า</button>` : ''}</div>
   <label class="tg" style="margin-top:12px"><span>โพสต์แล้ว</span><input type="checkbox" role="switch" data-chg="posted" ${c.posted ? 'checked' : ''}></label>
   <div class="g2"><label class="f">ยอดวิว<input inputmode="numeric" data-chg="stat" data-k="views" value="${c.views}"></label><label class="f">ค่าคอมที่ได้ (บาท)<input inputmode="decimal" data-chg="stat" data-k="commission" value="${c.commission}"></label></div>
-  <h3>ทำคลิปนี้ใหม่จากบทเดิม</h3><div class="g2"><label class="f">ลุค<select id="r-theme">${B.looks.map(l => h`<option value="${l.id}" ${l.id === c.theme ? 'selected' : ''}>${l.name}</option>`)}</select></label><label class="f">ความเร็วเสียง<select id="r-speed"><option value="">เท่าเดิม</option>${[0.9, 1, 1.1, 1.2, 1.3, 1.4].map(s => h`<option value="${s}">${s}×</option>`)}</select></label></div><label class="f" style="margin-top:10px">ข้อความชวนซื้อตอนจบ<input id="r-closing" maxlength="30" placeholder="เหมือนเดิม"></label><div class="row" style="margin-top:10px"><button class="btn sm" data-act="remake">ทำใหม่</button><button class="btn sm del" data-act="delclip">ลบ</button></div></div></div>`);
+  <h3>ทำคลิปนี้ใหม่จากบทเดิม</h3><div class="g2"><label class="f">ลุค<select id="r-theme">${B.looks.map(l => h`<option value="${l.id}" ${l.id === c.theme ? 'selected' : ''}>${l.name}</option>`)}</select></label><label class="f">ความเร็วเสียง<select id="r-speed"><option value="">เท่าเดิม</option>${[0.9, 1, 1.1, 1.2, 1.3, 1.4].map(s => h`<option value="${s}">${s}×</option>`)}</select></label></div><label class="f" style="margin-top:10px">ข้อความชวนซื้อตอนจบ<input id="r-closing" maxlength="30" placeholder="เหมือนเดิม"></label><div class="row" style="margin-top:10px"><button class="btn sm" data-act="remake">ทำใหม่</button>${['ai', 'mix'].includes(jobs.find(j => j.id === c.job)?.cfg.voice) ? h`<button class="btn sm" data-act="reline">แก้บทหรือเสียงรายประโยค</button>` : ''}<button class="btn sm del" data-act="delclip">ลบ</button></div></div></div>`);
 };
 act.cpcap = () => copy($('#cap').value);
 act.share = async b => { b.disabled = true; try { const f = new File([await (await fetch('/api/file/clips/' + cur.file)).blob()], b.dataset.v, { type: 'video/mp4' }); if (!navigator.canShare({ files: [f] })) return toast('เบราว์เซอร์นี้แชร์ไฟล์ไม่ได้ ใช้บันทึกวิดีโอแทน'); await navigator.share({ files: [f], text: $('#cap').value }) } catch (x) { if (x.name !== 'AbortError') toast('แชร์ไม่สำเร็จ ใช้บันทึกวิดีโอแทน') } finally { b.disabled = false } };
 const pclip = async d => { const c = await api('PATCH', '/clips/' + cur.id, d); clips = clips.map(x => x.id === c.id ? c : x); cur = c; draw() };
 chg.posted = i => pclip({ posted: i.checked }); chg.stat = i => pclip({ [i.dataset.k]: i.value }).then(() => toast('บันทึกแล้ว'));
 act.remake = async () => { const s = $('#r-speed').value; await api('POST', `/clips/${cur.id}/remake`, { theme: $('#r-theme').value, closing: $('#r-closing').value, ...(s ? { speed: +s } : {}) }); act.close(); page = 'jobs'; await refresh(); draw() };
+act.reline = async () => { const j = await api('POST', `/clips/${cur.id}/remake`, { theme: $('#r-theme').value, closing: $('#r-closing').value, review: true }); await refresh(); rv = await api('GET', '/jobs/' + j.id); vReview(); $('#sheet').scrollTop = 0 };
 act.delclip = async b => { if (sure(b)) { await api('DELETE', '/clips/' + cur.id); clips = clips.filter(c => c.id !== cur.id); act.close(); draw() } };
 
 // ---------- ตั้งค่า ----------
@@ -251,7 +258,7 @@ function vSet() {
   return h`<h1>ตั้งค่า</h1>
   <section><h2>อะไรต้องใช้ API key</h2><p class="m">ไม่ใส่ key เลยก็ตัดคลิปได้ โดยกรอกชื่อ ราคา และจุดเด่นสินค้าเอง</p><div class="scroll"><table class="need"><thead><tr><th>ความสามารถ</th><th>ใช้ key ของ</th><th>สถานะ</th></tr></thead><tbody>
     ${row('ตัดต่อ ซับ ป้าย เพลง ฉากปิดท้าย', 'ทำในเครื่อง ไม่ใช้อินเทอร์เน็ต', 'ไม่ต้องใช้', true)}${row('เสียงพากย์ฟรี', 'ใช้อินเทอร์เน็ต', 'ไม่ต้องใช้', true)}${row('อัดเสียงอ่านหรือพากย์เอง', 'ใช้ไมค์ของ Mac', 'ไม่ต้องใช้', true)}
-    ${row('AI เขียนบทและเลือกช็อต', 'รวมอ่านภาพสินค้า หาจุดเด่น ถอดเสียงพูดเป็นซับ', 'Gemini', gem)}${row('เสียง Gemini และเสียงจำลองของฉัน', 'เป็นธรรมชาติกว่าเสียงฟรี', 'Gemini', gem)}${row('ราคา ค่าคอม ยอดขาย ลิงก์ Affiliate', 'ดึงให้เองจากลิงก์ Shopee', 'Shopee Affiliate', shp)}${row('เสียง ElevenLabs', 'ไม่จำเป็นถ้าใช้ Gemini', 'ElevenLabs', elv)}</tbody></table></div></section>
+    ${row('AI เขียนบทและเลือกช็อต', 'รวมอ่านภาพสินค้า หาจุดเด่น ถอดเสียงพูดเป็นซับ', 'Gemini', gem)}${row('เสียง Gemini และเสียงจำลองของฉัน', 'เป็นธรรมชาติกว่าเสียงฟรี', 'Gemini', gem)}${row('ราคา ค่าคอม ยอดขาย ลิงก์ Affiliate', 'ดึงให้เองจากลิงก์ Shopee', 'Shopee Affiliate', shp)}${row('เสียง ElevenLabs', 'ไม่จำเป็นถ้าใช้ Gemini', 'ElevenLabs', elv)}<tr><td>เสียง MaKokTTS ในเครื่อง (ทดลอง)<small>เปิดใช้และเตรียมโมเดลในหน้า Voice Lab</small></td><td>ไม่ต้องใช้</td><td>${(m => ok(m ? m.ready ? 'พร้อมใช้' : 'ยังไม่พร้อม' : 'ปิดอยู่', m?.ready))(B.engines.find(x => x.id === 'makok'))}</td></tr></tbody></table></div></section>
   <section><h2>Gemini ${ok(gem ? 'ใส่แล้ว' : 'ยังไม่ได้ใส่', gem)}</h2><p class="m">แนะนำให้ใส่ตัวนี้ก่อน สร้าง key ได้ที่ ${link('https://aistudio.google.com/apikey', 'Google AI Studio')} ค่าใช้จ่ายคิดตามบัญชี Google ของคุณ</p>${inp('gemini_key', 'API key')}<div class="g2">${inp('gemini_model', 'โมเดลเขียนบท')}${inp('gemini_tts_model', 'โมเดลเสียง')}</div>${test('gemini', gem)}
     <h3>เสียงจำลองของฉัน</h3><p class="m">อัดเสียงตัวเองแล้วให้ Gemini พากย์แทน ใช้ได้เฉพาะเสียงของคุณเอง เสียงที่อัดจะส่งไปเก็บที่ Google</p>${B.voices.map(v => h`<div class="tg"><span>${v.name}</span><button class="btn sm del" data-act="delvoice" data-id="${v.id}">ลบ</button></div>`)}<button class="btn sm" style="margin-top:8px" data-act="clone" ${gem ? '' : 'disabled'}>${gem ? 'สร้างเสียงของฉัน' : 'ใส่ Gemini API key ก่อน'}</button></section>
   <section><h2>Shopee Affiliate ${ok(shp ? 'ใส่แล้ว' : 'ยังไม่ได้ใส่', shp)}</h2><p class="m">ขอ App ID กับ Secret ได้ในเมนู Open API ของ ${link('https://affiliate.shopee.co.th', 'Shopee Affiliate')}</p><div class="g2">${inp('shopee_app_id', 'App ID')}${inp('shopee_secret', 'Secret')}</div>${test('shopee', shp)}</section>
@@ -289,6 +296,134 @@ act.saveset = async () => { await saveSet(); draw(); toast('บันทึก�
 act.pair = async () => { qr = await api('POST', '/pair'); draw() };
 act.unpair = async b => { await api('DELETE', '/devices/' + b.dataset.id); B.devices = B.devices.filter(d => d.id !== b.dataset.id); draw() };
 
+// ---------- Voice Lab ----------
+let L, lab = { engine: 'makok', runtime: 'auto', quant: 'auto', text: '', ref: '', ref_text: '', consent: false, voices: {}, cmp: [], ...store.get('lab', {}) }, labRec = false, labLast = '';
+const saveLab = () => store.set('lab', lab);
+const QN = { bf16: 'BF16', fp32: 'FP32', int8: 'INT8', int4: 'INT4' }, RN = { auto: 'อัตโนมัติ', mlx: 'MLX', onnx: 'ONNX CPU', online: 'ออนไลน์' };
+const lpress = (k, opts) => h`<div class="seg" role="group">${opts.map(([v, n, d, off]) => h`<button data-act="labset" data-k="${k}" data-v="${v}" ${pressed(lab[k] === v)} ${off ? 'disabled' : ''}>${n}${d && h`<small>${d}</small>`}</button>`)}</div>`;
+const quants = rt => [...new Set(L.status.variants.filter(v => v.supported && (rt === 'auto' || v.runtime === rt)).map(v => v.quant))];
+const variantName = v => `${RN[v.runtime]} ${QN[v.quant]}`;
+function vLab() {
+  if (!L) { loadLab(); return h`<h1>Voice Lab</h1><section class="empty">กำลังเปิด</section>` }
+  const eng = L.engines.find(x => x.id === lab.engine), mk = lab.engine === 'makok', on = L.status.enabled;
+  return h`<h1>Voice Lab</h1><p class="m">ลองเสียงพากย์โดยไม่ต้องสร้างคลิป แล้วบันทึกเสียงที่ชอบไปใช้ในหน้าสร้าง</p><div class="make"><div>
+  <section><h2>เสียงที่จะลอง</h2><div class="seg" role="group">${(on ? L.engines : [...L.engines, { id: 'makok', name: 'MaKokTTS ในเครื่อง', ready: false }]).map(x => h`<button data-act="labset" data-k="engine" data-v="${x.id}" ${pressed(lab.engine === x.id)}>${x.name}${x.id === 'makok' ? h`<small>${on ? L.status.auto ? 'พร้อมใช้' : 'ยังไม่ได้เตรียมโมเดล' : 'ทดลอง ยังไม่ได้เปิดใช้'}</small>` : x.ready ? '' : h`<small>ใส่ key ในหน้าตั้งค่า</small>`}</button>`)}</div>
+  ${mk && !on ? h`<p style="margin:16px 0 0">เปิดใช้ MaKokTTS ได้จากช่อง "โมเดลในเครื่อง"</p>` : ''}
+  ${!mk && eng ? h`<label class="f" style="margin-top:14px">เสียง<select data-labv="${eng.id}">${eng.voices.map(v => h`<option value="${v.id}" ${lab.voices[eng.id] === v.id ? 'selected' : ''}>${v.name}</option>`)}</select></label>` : ''}
+  ${mk && on ? h`<h3>Runtime</h3>${lpress('runtime', [['auto', 'อัตโนมัติ', 'MLX ก่อน ถ้าไม่ได้ใช้ ONNX'], ['mlx', 'MLX', L.status.mlx ? 'Apple Silicon' : 'ต้องเป็นชิป M, macOS 14 ขึ้นไป', !L.status.mlx], ['onnx', 'ONNX CPU', 'ใช้ได้ทุกเครื่อง']])}
+    <h3>Quantization</h3>${lpress('quant', [['auto', 'อัตโนมัติ'], ...quants(lab.runtime).map(q => [q, QN[q]])])}` : ''}</section>
+  ${mk && on ? h`<section><h2>เสียงต้นแบบ</h2><p class="m">อัดหรือเลือกไฟล์ที่มีคนพูดคนเดียว 5 ถึง 10 วินาที ไม่มีเพลง ไฟล์อยู่ใน Mac เครื่องนี้เท่านั้น</p>
+    ${L.refs.map(r => h`<div class="tg"><label class="pickr"><input type="radio" name="ref" data-chg="labref" value="${r.id}" ${lab.ref === r.id ? 'checked' : ''}> ${r.name} <span class="m">${r.seconds} วิ</span></label><span class="row"><button class="btn sm" data-act="labplayref" data-id="${r.id}">ฟัง</button><button class="btn sm del" data-act="labdelref" data-id="${r.id}">ลบ</button></span></div>`)}
+    <div class="row" style="margin-top:12px">${isSecureContext && navigator.mediaDevices ? h`<button class="btn ${labRec ? 'rec' : 'dark'}" data-act="labrec">${labRec ? 'หยุดอัด' : 'อัดเสียง'}</button>` : ''}<label class="btn">เลือกไฟล์<input type="file" hidden accept="audio/*" data-chg="labfile"></label><button class="btn" data-act="labsample">ใช้เสียงตัวอย่าง</button></div>
+    <label class="f" style="margin-top:14px">คำพูดในเสียงต้นแบบ (ไม่บังคับ)<textarea rows="2" data-lab="ref_text" maxlength="500" placeholder="พิมพ์ให้ตรงทุกคำ">${lab.ref_text}</textarea></label><p class="m" style="margin-top:6px">ช่วยให้น้ำเสียงใกล้ต้นแบบขึ้นเมื่อใช้ MLX รุ่น ONNX ยังไม่ใช้ข้อความนี้</p>
+    <label class="tg"><span>เป็นเสียงของฉัน หรือเจ้าของเสียงอนุญาตแล้ว</span><input type="checkbox" role="switch" data-chg="labok" ${lab.consent ? 'checked' : ''}></label></section>` : ''}
+  <section><h2>ข้อความ</h2><textarea id="labtext" rows="5" maxlength="1500" lang="th" data-lab="text" aria-label="ข้อความที่จะให้พูด" placeholder="พิมพ์ข้อความที่จะให้พูด">${lab.text}</textarea>
+    <h3>ใส่อารมณ์ตรงที่เคอร์เซอร์อยู่</h3><div class="row emo">${Object.entries(B.emotions).map(([k, n]) => h`<button class="btn sm" data-act="labemo" data-v="${k}" title="[${k}]">${n}</button>`)}</div><p class="m" style="margin-top:8px">อารมณ์มีผลตั้งแต่จุดที่ใส่จนถึงแท็กถัดไป ใช้ได้กับ MaKokTTS เท่านั้น เสียงอื่นจะไม่อ่านแท็ก</p>
+    <h3>บทตัวอย่าง</h3><div class="row">${L.scripts.map((s, i) => h`<button class="btn sm" data-act="labscript" data-v="${i}">${s.name}</button>`)}</div>
+    <div class="row" style="margin-top:18px"><button class="btn y" data-act="labgo">สร้างเสียง</button><button class="btn" data-act="labcmp">เปรียบเทียบหลายเสียง</button></div></section>
+  <div id="labtests">${vTests()}</div></div><aside class="labside"><section id="labmodel">${vModel()}</section>${vProfiles()}</aside></div>`;
+}
+function vProfiles() {
+  return L.profiles.length ? h`<section><h2>เสียงที่บันทึกไว้</h2>${L.profiles.map(p => h`<div class="tg"><span>${p.name}<small>${RN[p.runtime]} ${QN[p.quant] || ''}, ${B.emotions[p.emotion]}</small></span><button class="btn sm del" data-act="labdelprof" data-id="${p.id}">ลบ</button></div>`)}<button class="btn sm" style="margin-top:10px" data-act="labmake">ใช้ในหน้าสร้าง</button></section>` : '';
+}
+function vModel() {
+  const s = L.status, t = s.task, dis = t.busy || !B.local ? 'disabled' : '';
+  const src = id => s.sources.find(x => x.id === id);
+  return h`<h2>โมเดลในเครื่อง</h2><label class="tg"><span>เปิดใช้ MaKokTTS<small>ทดลอง ไม่กระทบเสียงอื่น</small></span><input type="checkbox" role="switch" data-chg="labon" ${s.enabled ? 'checked' : ''} ${B.local ? '' : 'disabled'}></label>
+  ${s.enabled ? h`${t.busy ? h`<p style="margin:12px 0 4px">${t.step}${t.total ? ` ${mb(t.done)} จาก ${mb(t.total)}` : ''}</p><div class="bar" role="progressbar" aria-valuenow="${t.total ? Math.round(t.done / t.total * 100) : 0}" aria-valuemin="0" aria-valuemax="100"><i style="width:${t.total ? t.done / t.total * 100 : 4}%"></i></div><button class="btn sm" style="margin:10px 0" data-act="labstop">หยุด</button>` : ''}${t.error ? h`<p class="err">${t.error}</p>` : ''}
+    <p class="m" style="margin:12px 0 0">${s.loaded ? `เปิดอยู่ในหน่วยความจำ: ${variantName(s.loaded)}` : 'ยังไม่ได้เปิดโมเดลในหน่วยความจำ จะเปิดเมื่อสร้างเสียง'} ${s.loaded ? h`<button class="lnk" data-act="labunload">คืนหน่วยความจำ</button>` : ''}</p>
+    ${s.variants.map(v => h`<div class="tg"><span>${variantName(v)}<small>${!v.supported ? 'เครื่องนี้ใช้ไม่ได้' : v.ready ? `พร้อมใช้ ${mb(v.size)}` : v.files ? 'ต้องติดตั้งตัวรันใหม่' : src(v.source).ready ? 'มีไฟล์ต้นฉบับแล้ว' : `ดาวน์โหลด ${mb(src(v.source).size)}`}</small></span>${!v.supported ? '' : v.ready ? h`<button class="btn sm del" data-act="labrm" data-v="${v.runtime === 'onnx' && v.quant === 'fp32' ? 'src-onnx' : v.runtime + '-' + v.quant}" ${dis}>ลบ</button>` : h`<button class="btn sm" data-act="labprep" data-v="${v.runtime}.${v.quant}" ${dis}>เตรียม</button>`}</div>`)}
+    ${src('torch').ready ? h`<div class="tg"><span>ไฟล์ต้นฉบับของ MLX<small>${mb(src('torch').size)} ลบได้หลังแปลงครบแล้ว</small></span><button class="btn sm del" data-act="labrm" data-v="src-torch" ${dis}>ลบ</button></div>` : ''}
+    <button class="btn sm" style="margin-top:12px" data-act="labimport" ${dis}>นำเข้าจากโฟลเดอร์</button>
+    <p class="m" style="margin-top:12px">MaKokTTS-v1 โดย PyThaiNLP สัญญาอนุญาต Apache 2.0 หลังเตรียมเสร็จใช้ได้โดยไม่ต่ออินเทอร์เน็ต</p>` : h`<p class="m" style="margin-top:12px">เสียงไทยใส่อารมณ์และเลียนเสียงจากตัวอย่าง ทำงานใน Mac เครื่องนี้ ต้องดาวน์โหลดโมเดลราว 2.5 ถึง 4.1 GB เมื่อคุณกดเตรียมเท่านั้น</p>`}`;
+}
+const wave = t => h`<button class="wave" data-act="labseek" data-id="${t.id}" aria-label="เลื่อนตำแหน่งเสียง"><svg viewBox="0 0 ${t.peaks.length * 3} 40" preserveAspectRatio="none" aria-hidden="true">${t.peaks.map((p, i) => { const y = Math.max(1, p * 19); return h`<rect x="${i * 3}" y="${20 - y}" width="2" height="${y * 2}"/>` })}</svg><i></i></button>`;
+const testName = t => t.engine === 'makok' ? 'MaKokTTS' : L.engines.find(x => x.id === t.engine)?.name || t.engine;
+const num = (v, u) => v == null ? 'ไม่ได้วัด' : v + ' ' + u, gb = m => m == null ? 'ไม่ได้วัด' : (m / 1024).toFixed(2) + ' GB';
+const METRICS = [['โหลดโมเดล', m => m.runtime === 'online' ? 'ไม่มี' : m.cold ? num(m.load_s, 'วิ') : 'เปิดอยู่แล้ว'], ['เวลาสร้าง', m => num(m.infer_s, 'วิ')], ['ความยาวเสียง', m => num(m.audio_s, 'วิ')], ['RTF', m => m.rtf], ['หน่วยความจำสูงสุด', m => gb(m.peak_mb) + (m.mlx_peak_mb ? `, MLX ${gb(m.mlx_peak_mb)}` : '')], ['Runtime ที่ใช้จริง', m => m.runtime === 'online' ? 'บริการออนไลน์' : `${RN[m.runtime]}${m.runtime === 'mlx' ? ` (${m.device.toUpperCase()})` : ''}`], ['Quantization', m => QN[m.quant] || 'ไม่มี']];
+function vPlayer(t) {
+  return h`<div class="player"><button class="btn dark" data-act="labplay" data-id="${t.id}">${pl.id === t.id && !pl.a.paused ? 'หยุด' : 'เล่น'}</button>${wave(t)}</div>`;
+}
+function vTests() {
+  const seen = new Set(), out = [];
+  for (const t of L.tests) { if (t.group) { if (seen.has(t.group)) continue; seen.add(t.group); out.push(L.tests.filter(x => x.group === t.group).reverse()) } else out.push([t]) }
+  const acts = t => ['queued', 'running'].includes(t.status) ? h`<button class="btn sm" data-act="labcancel" data-id="${t.id}">หยุด</button>` : h`${t.status === 'done' ? h`<a class="btn sm" href="/api/lab/tests/${t.id}/audio?download=1" download>WAV</a><a class="btn sm" href="/api/lab/tests/${t.id}/audio?fmt=mp3" download>MP3</a>` : ''}<button class="btn sm" data-act="labagain" data-id="${t.id}">สร้างใหม่</button>${t.engine === 'makok' && t.status === 'done' ? h`<button class="btn sm" data-act="labsave" data-id="${t.id}">บันทึกเป็นเสียง</button>` : ''}<button class="btn sm del" data-act="labdel" data-id="${t.id}">ลบ</button>`;
+  const state = t => t.status === 'done' ? vPlayer(t) : h`<p class="${t.status === 'error' ? 'err' : 'm'}">${t.error || t.step || { canceled: 'หยุดแล้ว', queued: 'รอคิว' }[t.status] || 'กำลังทำ'}</p>`;
+  const notes = t => (t.metrics?.notes || []).map(n => h`<p class="m">${n}</p>`);
+  return h`<h2 style="margin:24px 0 12px">ประวัติการทดสอบ</h2>${out.length ? out.map(g => g.length > 1 ? h`<section><p>${g[0].text}</p>${g.map(t => h`<h3>${testName(t)}${t.metrics ? h` <span class="m">${METRICS[5][1](t.metrics)} ${QN[t.metrics.quant] || ''}</span>` : ''}</h3>${state(t)}${notes(t)}<div class="row">${acts(t)}</div>`)}
+    ${g.some(t => t.metrics) ? h`<h3>ตัวเลขที่วัดได้</h3><div class="scroll"><table class="need"><thead><tr><th></th>${g.filter(t => t.metrics).map(t => h`<th>${testName(t)}</th>`)}</tr></thead><tbody>${METRICS.map(([n, f]) => h`<tr><td>${n}</td>${g.filter(t => t.metrics).map(t => h`<td>${f(t.metrics)}</td>`)}</tr>`)}</tbody></table></div>` : ''}</section>`
+    : h`<section><div class="row sp"><b>${testName(g[0])}</b><span class="m">${new Date(g[0].created * 1000).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}</span></div><p>${g[0].text}</p>${state(g[0])}${g[0].metrics ? h`<dl class="mx">${METRICS.map(([n, f]) => h`<div><dt>${n}</dt><dd>${f(g[0].metrics)}</dd></div>`)}</dl>` : ''}${notes(g[0])}<div class="row" style="margin-top:10px">${acts(g[0])}</div></section>`)
+    : h`<section class="empty"><p>เสียงที่ลองสร้างจะอยู่ที่นี่ พร้อมเวลาและหน่วยความจำที่วัดได้จริง</p></section>`}`;
+}
+async function loadLab() { const d = await api('GET', '/lab'); setLab(d); if (page === 'lab') draw() }
+function setLab(d) { L = { ...L, ...d }; B.engines = L.engines; if (!L.refs.some(r => r.id === lab.ref)) lab.ref = L.refs[0]?.id || ''; if (lab.runtime === 'mlx' && !L.status.mlx) lab.runtime = 'auto'; if (lab.quant !== 'auto' && !quants(lab.runtime).includes(lab.quant)) lab.quant = 'auto'; labLast = labKey() }
+const labKey = () => JSON.stringify([L.status, L.tests]);
+async function pollLab() { // อัปเดตเฉพาะส่วนที่เปลี่ยน ช่องพิมพ์ไม่ถูกวาดทับ
+  if (!L || page !== 'lab' || !(L.status.task.busy || L.status.loaded || L.tests.some(t => ['queued', 'running'].includes(t.status)))) return;
+  const was = labLast, ready = L.status.auto; setLab(await api('GET', '/lab'));
+  if (was === labLast || page !== 'lab') return;
+  if (!$('#labtests [data-sure]')) $('#labtests').innerHTML = vTests();
+  if (!$('#labmodel [data-sure]')) $('#labmodel').innerHTML = vModel();
+  if (String(ready) !== String(L.status.auto) && !document.activeElement?.matches?.('#view input,#view textarea,#view select')) draw();
+}
+const labDo = async (m, p, d) => { setLab(await api(m, '/lab' + p, d)); draw() };
+act.labset = b => { lab[b.dataset.k] = b.dataset.v; if (!quants(lab.runtime).includes(lab.quant)) lab.quant = 'auto'; saveLab(); keepFocus(draw, `[data-act=labset][data-k="${b.dataset.k}"][data-v="${b.dataset.v}"]`) };
+chg.labon = async i => { await labDo('PUT', '/enabled', { on: i.checked }); fixEngine() };
+act.labprep = b => {
+  const [rt, q] = b.dataset.v.split('.'), v = L.status.variants.find(x => x.runtime === rt && x.quant === q), s = L.status.sources.find(x => x.id === v.source);
+  sheet(`เตรียม ${variantName(v)}`, h`<p>จะทำสิ่งเหล่านี้ใน Mac เครื่องนี้</p><ul>${L.status.env ? '' : h`<li>ติดตั้งตัวรันโมเดลแยกจากของแอป (ดาวน์โหลดจาก PyPI)</li>`}${s.ready ? '' : h`<li>ดาวน์โหลด MaKokTTS-v1 จาก Hugging Face ${mb(s.size)}</li>`}${rt === 'onnx' && q === 'fp32' ? '' : h`<li>แปลงเป็น ${QN[q]} ในเครื่อง</li>`}</ul><p class="m">หยุดกลางทางได้ และโหลดต่อจากเดิมได้</p>`, h`<button class="btn" data-act="close">ยังก่อน</button><button class="btn y" data-act="labprepgo" data-v="${b.dataset.v}">เริ่มเตรียม</button>`);
+};
+act.labprepgo = async b => { const [runtime, quant] = b.dataset.v.split('.'); await labDo('POST', '/setup', { runtime, quant }); act.close() };
+act.labstop = () => labDo('POST', '/setup/cancel'); act.labunload = () => labDo('POST', '/unload');
+act.labrm = async b => { if (sure(b)) await labDo('DELETE', '/models/' + b.dataset.v) };
+act.labimport = () => sheet('นำเข้าโมเดลจากโฟลเดอร์', h`<p class="m">เลือกโฟลเดอร์ที่ดาวน์โหลดจาก pythainlp/MaKokTTS-v1 ไว้แล้ว ระบบจะตรวจทุกไฟล์ก่อนคัดลอก</p><label class="f">ที่อยู่โฟลเดอร์<input id="labpath" placeholder="/Users/ชื่อ/Downloads/MaKokTTS-v1"></label><button class="btn sm" style="margin-top:10px" data-act="labpick">เลือกโฟลเดอร์</button>`, h`<button class="btn y" data-act="labimportgo">นำเข้า</button>`);
+act.labpick = async () => { const r = await api('POST', '/lab/pick-folder'); if (r.path) $('#labpath').value = r.path };
+act.labimportgo = async () => { const path = $('#labpath').value.trim(); if (!path) return toast('ใส่ที่อยู่โฟลเดอร์ก่อน'); await labDo('POST', '/setup', { path }); act.close() };
+// เสียงต้นแบบ
+chg.labref = i => { lab.ref = i.value; saveLab() }; chg.labok = i => { lab.consent = i.checked; saveLab() };
+const gotRef = async r => { Object.assign(lab, { ref: r.id, consent: false, ref_text: r.ref_text || '' }); if (r.ref_text) lab.consent = true; saveLab(); await loadLab(); toast('เพิ่มเสียงต้นแบบแล้ว') };
+chg.labfile = async i => { toast('กำลังตรวจเสียง'); await gotRef(await api('PUT', '/lab/refs?name=' + encodeURIComponent(i.files[0].name.replace(/\.\w+$/, '')), i.files[0])) };
+act.labsample = async b => { b.disabled = true; try { await gotRef(await api('POST', '/lab/refs/sample')) } finally { b.disabled = false } };
+act.labdelref = async b => { if (sure(b)) await labDo('DELETE', '/refs/' + b.dataset.id) };
+act.labplayref = b => new Audio('/api/lab/refs/' + b.dataset.id).play();
+act.labrec = async () => {
+  if (mr?.state === 'recording') return mr.stop();
+  let s; try { s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } }) } catch { return toast('อนุญาตให้ใช้ไมค์ในเบราว์เซอร์ก่อน') }
+  const parts = []; mr = new MediaRecorder(s); mr.ondataavailable = x => parts.push(x.data);
+  mr.onstop = () => { s.getTracks().forEach(t => t.stop()); labRec = false; if (page === 'lab') draw(); guard(async () => gotRef(await api('PUT', '/lab/refs?name=' + encodeURIComponent('อัดเมื่อ ' + new Date().toLocaleTimeString('th-TH', { timeStyle: 'short' })), new Blob(parts, { type: mr.mimeType })))) };
+  mr.start(); labRec = true; draw();
+};
+// ข้อความ
+act.labemo = b => { const t = $('#labtext'), pre = t.value.slice(0, t.selectionStart).replace(/\s*\[\w+\]\s*$/, '').trimEnd(), head = (pre ? pre + ' ' : '') + `[${b.dataset.v}]`; t.value = lab.text = head + t.value.slice(t.selectionEnd).trimStart(); saveLab(); t.focus(); t.setSelectionRange(head.length, head.length) };
+act.labscript = b => { lab.text = L.scripts[b.dataset.v].text; $('#labtext').value = lab.text; saveLab() };
+// สร้างเสียง
+const target = id => id === 'makok' ? { engine: id, runtime: lab.runtime, quant: lab.quant } : { engine: id, voice: lab.voices[id] || L.engines.find(x => x.id === id).voices[0].id };
+const labSend = (targets, seed = 1, o = {}) => labDo('POST', '/tests', { text: lab.text, ref: lab.ref, ref_text: lab.ref_text, consent: lab.consent, seed, targets, ...o });
+act.labgo = async b => { if (lab.engine === 'makok' && !L.status.enabled) return toast('เปิดใช้ MaKokTTS ก่อน'); b.disabled = true; try { await labSend([target(lab.engine)]); $('#labtests').scrollIntoView({ behavior: 'smooth' }) } finally { b.disabled = false } };
+act.labcmp = () => {
+  const mk = L.status.variants.filter(v => v.ready).map(v => [`makok.${v.runtime}.${v.quant}`, 'MaKokTTS ' + variantName(v), 'ทำในเครื่อง']), on = L.engines.filter(x => x.id !== 'makok' && x.ready).map(x => [x.id, x.name, 'ส่งข้อความนี้ออกไปที่บริการออนไลน์']);
+  sheet('เปรียบเทียบด้วยข้อความเดียวกัน', h`<p>${lab.text || 'ยังไม่ได้ใส่ข้อความ'}</p>${[...mk, ...on].map(([v, n, d]) => h`<label class="tg"><span>${n}<small>${d}</small></span><input type="checkbox" role="switch" name="cmp" value="${v}" ${v.startsWith('makok') ? 'checked' : ''}></label>`)}${mk.length ? '' : h`<p class="m">ยังไม่มีรุ่นของ MaKokTTS ที่พร้อมใช้</p>`}`, h`<button class="btn y" data-act="labcmpgo">เริ่มเปรียบเทียบ</button>`);
+};
+act.labcmpgo = async () => { const v = $$('[name=cmp]:checked').map(i => i.value); if (v.length < 2) return toast('เลือกอย่างน้อย 2 แบบ'); await labSend(v.map(x => { const [e, runtime, quant] = x.split('.'); return e === 'makok' ? { engine: e, runtime, quant } : target(e) })); act.close(); $('#labtests').scrollIntoView() };
+const tst = b => L.tests.find(t => t.id === b.dataset.id);
+act.labcancel = b => labDo('POST', `/tests/${b.dataset.id}/cancel`);
+act.labdel = async b => { if (sure(b)) { if (pl.id === b.dataset.id) pl.a.pause(); await labDo('DELETE', '/tests/' + b.dataset.id) } };
+act.labagain = b => { const t = tst(b); return labDo('POST', '/tests', { text: t.text, ref: t.ref, ref_text: t.ref_text, consent: true, seed: 1 + Math.floor(Math.random() * 1e6), targets: [{ engine: t.engine, voice: t.voice, runtime: t.runtime, quant: t.quant }] }) };
+act.labsave = b => { const t = tst(b); sheet('บันทึกเป็นเสียง', h`<p class="m">ใช้เสียงต้นแบบ รุ่นโมเดล และค่าสุ่มเดียวกับที่เพิ่งฟัง เลือกได้ในหน้าสร้าง</p><label class="f">ชื่อเสียง<input id="labpname" maxlength="30" value="เสียงของฉัน"></label><label class="f" style="margin-top:12px">อารมณ์เริ่มต้น<select id="labpemo">${Object.entries(B.emotions).map(([k, n]) => h`<option value="${k}">${n}</option>`)}</select></label>`, h`<button class="btn y" data-act="labsavego" data-id="${t.id}">บันทึกเสียง</button>`) };
+act.labsavego = async b => { const t = tst(b); await labDo('POST', '/profiles', { name: $('#labpname').value, emotion: $('#labpemo').value, ref: t.ref, ref_text: t.ref_text, runtime: t.runtime, quant: t.quant, seed: t.seed, consent: true }); act.close(); toast('บันทึกแล้ว เลือกได้ที่ เสียงพูด ในหน้าสร้าง') };
+act.labdelprof = async b => { if (sure(b)) { await labDo('DELETE', '/profiles/' + b.dataset.id); fixEngine() } };
+act.labmake = () => { cfg.engine = 'makok'; if (!['ai', 'mix'].includes(cfg.voice)) cfg.voice = 'ai'; fixEngine(); tab = 'voice'; page = 'make'; draw(); scrollTo(0, 0) };
+// เครื่องเล่น: Audio ตัวเดียว จึงเล่นต่อได้แม้รายการถูกวาดใหม่
+const pl = { a: new Audio(), id: '' };
+const showPl = () => { for (const w of $$('.wave')) { const me = w.dataset.id === pl.id; w.style.setProperty('--p', me && pl.a.duration ? pl.a.currentTime / pl.a.duration : 0); const b = $(`[data-act=labplay][data-id="${w.dataset.id}"]`); if (b) b.textContent = me && !pl.a.paused ? 'หยุด' : 'เล่น' } };
+for (const t of ['play', 'pause', 'ended', 'timeupdate', 'seeked']) pl.a.addEventListener(t, showPl);
+const openPl = id => { if (pl.id !== id) { pl.a.src = `/api/lab/tests/${id}/audio`; pl.id = id } };
+act.labplay = b => { openPl(b.dataset.id); return pl.a.paused ? pl.a.play() : pl.a.pause() };
+document.addEventListener('click', ev => { const w = ev.target.closest('.wave'); if (w && ev.detail) { const r = w.getBoundingClientRect(), q = (ev.clientX - r.left) / r.width, t = L.tests.find(x => x.id === w.dataset.id); openPl(t.id); pl.a.currentTime = q * t.metrics.audio_s; pl.a.play() } });
+act.labseek = () => { };
+// เสียงที่เลือกไว้อาจหายไป (ปิด MaKokTTS หรือลบเสียง) ให้กลับไปค่าที่ใช้ได้
+function fixEngine() { if (!B.engines.some(x => x.id === cfg.engine)) cfg.engine = B.engines[0].id; const v = B.engines.find(x => x.id === cfg.engine).voices; if (!v.some(x => x.id === cfg.voice_name)) cfg.voice_name = v[0].id; save() }
+
 // ---------- แผ่นซ้อน + อีเวนต์ ----------
 function sheet(title, body, foot) { const d = $('#sheet'), y = d.open ? d.scrollTop : 0; d.innerHTML = h`<div class="sh"><h2>${title}</h2><button class="btn sm" data-act="close">ปิด</button></div><div class="sb2">${body}</div>${foot ? h`<div class="foot">${foot}</div>` : ''}`; if (!d.open) d.showModal(); d.scrollTop = y }
 act.close = () => { if (mr?.state === 'recording') { mr.onstop = null; mr.stop(); mr.stream.getTracks().forEach(t => t.stop()) } $('#sheet').close(); $('#sheet').innerHTML = '' };
@@ -300,6 +435,8 @@ document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target
 let hlT, preT;
 document.addEventListener('input', ev => {
   const i = ev.target, k = i.dataset.inp, r = i.dataset.rv;
+  if (i.dataset.lab) { lab[i.dataset.lab] = i.value; return saveLab() }
+  if (i.dataset.labv) { lab.voices[i.dataset.labv] = i.value; return saveLab() }
   if (r) { const p = r.split('.'); let o = rv.plan; while (p.length > 1) o = o[p.shift()]; o[p[0]] = p[0] === 'hashtags' ? i.value.split(/[\s,]+/).map(t => t.replace(/#/g, '')).filter(Boolean) : i.value; return }
   if (!k) return;
   if (k === 'q') { filter.q = i.value; const p = i.selectionStart; draw(); $('#q').focus(); $('#q').setSelectionRange(p, p); return }
@@ -321,9 +458,9 @@ function navOnly() { const live = jobs.filter(j => ['queued', 'running', 'review
 async function boot() {
   try {
     B = await api('GET', '/boot'); media = await api('GET', '/media');
-    cfg = { ...B.defaults, ...store.get('cfg', {}) }; cfg.media = (cfg.media || []).filter(m => media.some(x => x.id === m.id)); cfg.voice_name ||= B.engines[0].voices[0].id; prod = B.products.find(p => p.id === cfg.product_id) || null;
+    cfg = { ...B.defaults, ...store.get('cfg', {}) }; cfg.media = (cfg.media || []).filter(m => media.some(x => x.id === m.id)); fixEngine(); prod = B.products.find(p => p.id === cfg.product_id) || null;
     await refresh(); draw();
   } catch (x) { $('#view').innerHTML = h`<section class="empty"><h2>ยังเข้าไม่ได้</h2><p>${x.message}</p><button class="btn" data-act="again">ลองใหม่</button></section>` }
 }
 act.again = boot;
-boot(); setInterval(() => { if (B && !document.hidden) refresh().catch(() => { }) }, 1500);
+boot(); setInterval(() => { if (B && !document.hidden) { refresh().catch(() => { }); pollLab().catch(() => { }) } }, 1500);

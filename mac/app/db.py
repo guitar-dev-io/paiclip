@@ -72,7 +72,7 @@ SECRET = ("gemini_key", "eleven_key", "shopee_secret")
 DEFAULTS = {
     "gemini_key": "", "gemini_model": "gemini-3.8-flash", "gemini_tts_model": "gemini-3.8-flash-tts",
     "eleven_key": "", "eleven_model": "eleven_v3", "eleven_voice": "",
-    "shopee_app_id": "", "shopee_secret": "", "extra_banned": "",
+    "shopee_app_id": "", "shopee_secret": "", "extra_banned": "", "makok_enabled": "",
 }
 ENV = {k: k.upper() for k in DEFAULTS} | {"gemini_key": "GEMINI_API_KEY", "eleven_key": "ELEVENLABS_API_KEY"}
 

@@ -3,7 +3,7 @@ import asyncio, base64, hashlib, re
 import httpx
 from concurrent.futures import ThreadPoolExecutor
 from .ai import AIError, request
-from . import db
+from . import db, makok
 from .db import CACHE, setting
 
 EDGE = {"th-TH-PremwadeeNeural": "เปรมวดี (หญิง)", "th-TH-NiwatNeural": "นิวัฒน์ (ชาย)"}
@@ -17,7 +17,7 @@ def engines():
         {"id": "gemini", "name": "Gemini", "ready": bool(setting("gemini_key")), "voices": [{"id": v["voice"], "name": v["name"] + " (เสียงของฉัน)"} for v in db.all("voice")] + [{"id": k, "name": v} for k, v in GEMINI.items()]},
         {"id": "eleven", "name": "ElevenLabs", "ready": bool(setting("eleven_key") and setting("eleven_voice")),
          "voices": [{"id": setting("eleven_voice"), "name": "เสียงจากหน้าตั้งค่า"}]},
-    ]
+    ] + ([makok.engine()] if makok.enabled() else [])
 
 
 def _edge(text, voice):
@@ -83,12 +83,17 @@ def clone(name, sample, consent):
     return id
 
 
+def fresh(text, engine, voice):
+    """ไบต์เสียงที่สร้างใหม่ทุกครั้ง ไม่ผ่านแคช"""
+    return {"edge": _edge, "gemini": _gemini, "eleven": _eleven}[engine](text, voice)
+
+
 def speak(text, engine, voice):
     """คืน path ของไฟล์เสียง (แคชไว้ ทำซ้ำไม่เสียเครดิต)"""
     model = {"gemini": setting("gemini_tts_model"), "eleven": setting("eleven_model")}.get(engine, "")
     f = CACHE / ("tts_" + hashlib.sha256(f"{engine}|{model}|{voice}|{text}".encode()).hexdigest()[:32] + ".bin")
     if not f.exists():
-        data = {"edge": _edge, "gemini": _gemini, "eleven": _eleven}[engine](text, voice)
+        data = fresh(text, engine, voice)
         if len(data) < 200:
             raise AIError("ได้ไฟล์เสียงว่าง กดลองใหม่อีกครั้ง")
         tmp = f.with_suffix(".tmp")

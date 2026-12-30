@@ -84,6 +84,7 @@ def product_text(p):
 
 
 ANGLES = ["ปัญหาที่เจอแล้วสินค้านี้ช่วย", "โชว์จุดเด่นทีละข้อ", "เหมาะกับใครและใช้ตอนไหน", "พาดูรายละเอียดของใกล้ๆ", "ไอเดียของขวัญหรือของติดบ้าน"]
+EMOTIONS = ("neutral", "happy", "sad", "angry", "fear", "surprise", "calm", "whisper", "loud")
 THEMES = ("tag", "soft", "tech", "fresh", "night", "plain")
 
 
@@ -194,6 +195,10 @@ def normalize(plan, cfg, durations, default_theme="tag"):
                 x["dur"] = float(l["dur"])
             if l.get("pinned") and ci is not None:
                 x["pinned"] = True
+            if l.get("emotion") in EMOTIONS:  # ใช้กับ MaKokTTS เท่านั้น
+                x["emotion"] = l["emotion"]
+            if str(l.get("take") or "").isdigit() and int(l["take"]):
+                x["take"] = min(9999, int(l["take"]))
             lines.append(x)
         if not lines:
             continue

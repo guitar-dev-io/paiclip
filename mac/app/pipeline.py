@@ -1,7 +1,7 @@
 """คิวงาน: เขียนบท -> ตรวจบท -> เสียง -> ตัดคลิป"""
 import logging, os, shutil, subprocess, sys, threading
 from pathlib import Path
-from . import ai, db, media, render, sounds, textth, tts
+from . import ai, db, makok, media, render, sounds, textth, tts
 
 log = logging.getLogger("paiclip")
 REC = db.DATA / "rec"
@@ -11,7 +11,7 @@ canceled = set()
 DEFAULT = dict(media=[], product_id="", brief="", mode="voice", voice="ai", engine="edge", voice_name="", speed=1.1, count=1, length=20,
                theme="auto", headline="", closing="", head=True, subs=True, labels=True, numbers=True, price_tag=True, endcard=True, backdrop=False,
                music="auto", music_vol=0.7, sfx="light", review=True, fit="auto", grade="none", learn=False, cut_flubs=True, transition="cut")
-CHOICES = dict(mode={"voice", "hq", "multi", "fast"}, voice={"ai", "mix", "original", "read", "dub", "none"}, engine={"edge", "gemini", "eleven"},
+CHOICES = dict(mode={"voice", "hq", "multi", "fast"}, voice={"ai", "mix", "original", "read", "dub", "none"}, engine={"edge", "gemini", "eleven", "makok"},
                theme={"auto", *ai.THEMES}, sfx={"none", "light", "full"}, fit={"auto", "cover", "blur"}, grade=set(render.GRADE), transition=set(render.CUT))
 
 
@@ -160,11 +160,15 @@ class Job:
         """คืน (เสียงรายบรรทัด, เสียงพากย์เทคเดียว)"""
         v, rec = self.cfg["voice"], REC / self.id
         if v in ("ai", "mix"):
-            texts, eng = [l["text"] for l in plan["lines"]], self.cfg["engine"]
+            texts, eng = [makok.plain(l["text"]) for l in plan["lines"]], self.cfg["engine"]
             try:
-                files = tts.speak_all(texts, eng, self.cfg["voice_name"])
+                if eng == "makok":
+                    files = makok.speak_lines(plan["lines"], self.cfg["voice_name"], self.stop, lambda i, k: self.say(f"กำลังพากย์ในเครื่อง ประโยค {i + 1}/{k}", 0.02))
+                    makok.relax()
+                else:
+                    files = tts.speak_all(texts, eng, self.cfg["voice_name"])
             except ai.AIError as e:
-                if eng == "edge":
+                if eng in ("edge", "makok"):  # MaKokTTS สัญญาว่าบทไม่ออกจากเครื่อง จึงไม่สลับไปเสียงออนไลน์เอง
                     raise
                 files = tts.speak_all(texts, "edge", "")
                 self.note(f"ใช้เสียงฟรีแทน เพราะ: {e}")
@@ -204,6 +208,7 @@ class Job:
                 if self.cfg["voice"] in ("ai", "mix"):
                     self.say("กำลังพากย์เสียง" + tag, 0.02)
                 vs, dub = self.voices(n, plan)
+            plan = makok.plain_plan(plan)
             step = ("กำลังทำภาพให้คุณดูตอนพากย์" if preview else "กำลังตัดคลิป") + tag
             dst = REC / self.id / f"{n}_preview.mp4" if preview else db.CLIPS / f"{self.id}_{n}.mp4"
             dst.parent.mkdir(parents=True, exist_ok=True)

@@ -7,7 +7,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from PIL import Image, ImageOps
-from . import ai, db, media, pipeline, product, render, sounds, textth, tts
+from . import ai, db, lab, makok, media, pipeline, product, render, sounds, textth, tts
 
 PORT = int(os.environ.get("PORT", 8787))
 WEB = db.ROOT / "web"
@@ -128,7 +128,7 @@ def boot(req: Request):
     return {"settings": db.public_settings(), "engines": tts.engines(), "ai": ai.ready(), "local": bool(is_local(req)), "defaults": pipeline.DEFAULT,
             "looks": [{"id": k, "name": v["name"], "box": v["box"], "head": v["head"], "acc": v["acc"], "acct": v["acct"], "r": v["r"]} for k, v in render.LOOKS.items()],
             "tracks": sounds.names() + [{"id": t["id"], "name": t["name"], "own": True} for t in db.all("track")],
-            "recipes": db.all("recipe"), "voices": db.all("voice"), "consent": tts.CONSENT, "products": db.all("product")[:50], "devices": db.all("device"), "storage": size}
+            "recipes": db.all("recipe"), "emotions": makok.EMOTIONS, "voices": db.all("voice"), "consent": tts.CONSENT, "products": db.all("product")[:50], "devices": db.all("device"), "storage": size}
 
 
 @app.put("/api/settings")
@@ -194,6 +194,8 @@ def del_voice(id: str):
 
 @app.post("/api/voice/sample")
 def sample(d: dict = Body(...)):
+    if d.get("engine") == "makok":
+        return Response(makok.speak("สวัสดี วันนี้พามาดูของน่าใช้กัน", str(d.get("voice") or "")).read_bytes(), media_type="audio/wav")
     if d.get("engine") not in ("edge", "gemini", "eleven"):
         raise HTTPException(400, "ไม่รู้จักเสียงนี้")
     f = tts.speak("สวัสดีค่ะ วันนี้พามาดูของน่าใช้กัน" if "Niwat" not in str(d.get("voice")) else "สวัสดีครับ วันนี้พามาดูของน่าใช้กัน", d["engine"], str(d.get("voice") or ""))
@@ -438,7 +440,7 @@ def view_job(j):
     out = {**j, "product_name": (p or {}).get("name", ""), "thumb": (m or {}).get("thumb", ""),
            "recorded": sorted(f.name for f in rec.iterdir() if f.suffix == "") if rec.exists() else []}
     if j.get("plan") and j["status"] == "review":
-        out["checks"] = [[textth.check(l["text"] + " " + l["label"], p) for l in c["lines"]] for c in j["plan"]]
+        out["checks"] = [[textth.check(makok.plain(l["text"]) + " " + l["label"], p) for l in c["lines"]] for c in j["plan"]]
         out["head_checks"] = [textth.check(" ".join((c["headline"], c["cta"], c["caption"])), p) for c in j["plan"]]
     return out
 
@@ -508,6 +510,16 @@ def del_job(id: str):
     shutil.rmtree(pipeline.REC / id, ignore_errors=True)
     db.delete("job", id)
     return {}
+
+
+@app.post("/api/jobs/{id}/say")
+def say_line(id: str, d: dict = Body(...)):
+    """ฟังหรือสร้างเสียงใหม่เฉพาะประโยคตอนตรวจบท เสียงที่ได้คือไฟล์เดียวกับที่จะใช้ในคลิป"""
+    j = need("job", id)
+    if j["cfg"]["engine"] != "makok" or j["cfg"]["voice"] not in ("ai", "mix"):
+        raise HTTPException(400, "ฟังทีละประโยคใช้ได้กับ MaKokTTS เท่านั้น")
+    l = ai.normalize({"clips": [{"lines": [d]}]}, j["cfg"], [])[0]["lines"][0]
+    return FileResponse(makok.speak(l["text"], j["cfg"]["voice_name"], l.get("emotion", ""), l.get("take", 0)), media_type="audio/wav")
 
 
 @app.put("/api/jobs/{id}/voice/{name}")
@@ -591,6 +603,8 @@ def remake(id: str, d: dict = Body(...)):
         plan["theme"] = cfg["theme"]
     if str(d.get("closing") or "").strip():
         plan["cta"] = str(d["closing"]).strip()[:30]
+    if d.get("review") and cfg["voice"] in ("ai", "mix"):  # แก้บทหรือเสียงบางประโยคก่อน ประโยคที่ไม่แตะใช้เสียงเดิมจากแคช
+        return view_job(db.add("job", dict(status="review", stage="voice", step="", progress=0, error="", cfg=cfg, plan=[plan], clips=[], notes=[])))
     new = db.add("job", dict(status="hold", stage="render", step="รอคิว", progress=0, error="", cfg=cfg, plan=[plan], clips=[], notes=[]))
     src, dst = pipeline.REC / j["id"], pipeline.REC / new["id"]
     if src.exists():
@@ -599,6 +613,9 @@ def remake(id: str, d: dict = Body(...)):
             if m := re.fullmatch(rf"{c['n']}_(\d+|dub)", f.name):
                 shutil.copy(f, dst / f"0_{m[1]}")
     return requeue(new["id"])
+
+
+lab.routes(app, need, body, is_local)
 
 
 # ---------- หน้าเว็บ ----------
