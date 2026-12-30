@@ -17,8 +17,15 @@ class _SettingsPageState extends State<SettingsPage> {
   int? _size;
   Widget f(String k, String n, {bool secret = false, int lines = 1}) => Field(n, secret ? '' : app.settings[k]!, (v) => d[k] = v, key: ValueKey('$k${app.settings[k]!.length}'), secret: secret, lines: lines, hint: secret && app.settings[k]!.isNotEmpty ? 'บันทึกไว้แล้ว' : null);
 
+  Widget _test() => Busy('ทดสอบการเชื่อมต่อ', () async { await app.ai.ask(['ตอบ {"ok":true}'], temp: 0); toast('${app.ai.name} พร้อมใช้'); }, doing: 'กำลังทดสอบ');
+  Widget _pick(String k, String n, Map<String, String> o) => Padding(padding: const EdgeInsets.only(bottom: 10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(n, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, runSpacing: 8, children: [for (final e in o.entries) Choice(e.value, app.settings[k] == e.key, () => app.setSettings({k: e.key}))]),
+      ]));
+
   Future<void> _save() async {
-    d.removeWhere((k, v) => const ['gemini_key', 'eleven_key', 'shopee_secret'].contains(k) && v.trim().isEmpty);
+    d.removeWhere((k, v) => const ['claude_key', 'gemini_key', 'eleven_key', 'shopee_secret'].contains(k) && v.trim().isEmpty);
     await app.setSettings(Map.of(d));
     d.clear();
     if (mounted) FocusScope.of(context).unfocus();
@@ -27,7 +34,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _clear() async {
     if (!await confirm(context, 'ลบ API key ทั้งหมด', 'ลบ key')) return;
-    await app.setSettings({'gemini_key': '', 'eleven_key': '', 'shopee_secret': ''});
+    await app.setSettings({'claude_key': '', 'gemini_key': '', 'eleven_key': '', 'shopee_secret': ''});
     toast('ลบ key แล้ว');
   }
 
@@ -36,21 +43,26 @@ class _SettingsPageState extends State<SettingsPage> {
     AppScope.watch(context);
     if (app.tab != 3) _size = null;
     return ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 32), children: [
+        Panel(title: 'Claude', children: [
+          const Text('ใช้เขียนบท เลือกช็อต อ่านภาพสินค้า และแก้คลิปตามที่สั่ง สร้าง key ได้ที่ platform.claude.com ค่าใช้จ่ายคิดตามการใช้งาน แยกจากค่าสมาชิก claude.ai ภาพบางเฟรมและข้อมูลสินค้าจะถูกส่งไปที่ Anthropic', style: small),
+          f('claude_key', 'API key', secret: true),
+          const SizedBox(height: 12),
+          _pick('claude_model', 'รุ่นของ Claude', claudeModels),
+          if (app.settings['claude_key']!.isNotEmpty && app.ai.gemini) _pick('writer', 'ให้ใครเขียนบทและแก้คลิป', const {'auto': 'Claude', 'gemini': 'Gemini'}),
+          if (app.ai.writer == 'claude') ...[const SizedBox(height: 10), _test()],
+        ]),
         Panel(title: 'Gemini', children: [
-          const Text('ใช้เขียนบท เลือกช็อต อ่านภาพสินค้า ถอดเสียง และพากย์ สร้าง key ได้ที่ aistudio.google.com ค่าใช้จ่ายคิดตามบัญชี Google ของคุณ', style: small),
+          const Text('ใช้ถอดเสียงและพากย์ และเขียนบทเมื่อไม่ได้ใช้ Claude สร้าง key ได้ที่ aistudio.google.com ค่าใช้จ่ายคิดตามบัญชี Google ของคุณ', style: small),
           f('gemini_key', 'API key', secret: true),
           f('gemini_model', 'โมเดลเขียนบท'),
           f('gemini_tts_model', 'โมเดลเสียง'),
-          if (app.ai.ready) ...[
-            const SizedBox(height: 10),
-            Busy('ทดสอบการเชื่อมต่อ', () async { await app.ai.ask(['ตอบ {"ok":true}'], temp: 0); toast('Gemini พร้อมใช้'); }, doing: 'กำลังทดสอบ'),
-          ],
+          if (app.ai.writer == 'gemini') ...[const SizedBox(height: 10), _test()],
         ]),
         Panel(title: 'เสียงจำลองของฉัน', children: [
           const Text('อัดเสียงตัวเองแล้วให้ Gemini พากย์แทน ใช้ได้เฉพาะเสียงของคุณเอง เสียงที่อัดจะส่งไปเก็บที่ Google', style: small),
           for (final v in app.db.all('voice')) ListTile(contentPadding: EdgeInsets.zero, title: Text(v['name']), trailing: IconButton(tooltip: 'ลบจากแอป', icon: const Icon(Icons.delete_outline), onPressed: () async { if (await confirm(context, 'ลบเสียงนี้จากแอป', 'ลบ', 'เสียงที่เก็บกับ Google ลบได้ใน Google AI Studio')) app.db.remove('voice', v['id']); })),
           const SizedBox(height: 10),
-          OutlinedButton(onPressed: app.ai.ready ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ClonePage())) : null, child: Text(app.ai.ready ? 'สร้างเสียงของฉัน' : 'ใส่ Gemini API key ก่อน')),
+          OutlinedButton(onPressed: app.ai.gemini ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ClonePage())) : null, child: Text(app.ai.gemini ? 'สร้างเสียงของฉัน' : 'ใส่ Gemini API key ก่อน')),
         ]),
         Panel(title: 'Shopee Affiliate', children: [
           const Text('ใช้ดึงราคา ค่าคอม ยอดขาย และลิงก์ Affiliate ขอ App ID กับ Secret ได้ในเมนู Open API ของบัญชี Shopee Affiliate', style: small),

@@ -103,7 +103,8 @@ class _EditorPageState extends State<EditorPage> with SingleTickerProviderStateM
   List<int> begin = [];
   int total = 1, at = 0, _shown = -1;
   bool playing = false, all = false, _hit = false, _saved = false;
-  String tool = 'cut', error = '';
+  String tool = 'cut', error = '', _order = '', _said = '';
+  bool _asking = false;
   Map? sel;
   double _s0 = 1, _r0 = 0;
 
@@ -392,6 +393,47 @@ class _EditorPageState extends State<EditorPage> with SingleTickerProviderStateM
     k == null ? _addSticker({'k': 'text', 'v': v.trim(), 'c': 'FFFFFF', 'bg': 'E4002B'}) : _do(() => k['v'] = v.trim());
   }
 
+  /// ให้ AI แก้คลิปตามที่พิมพ์ ย้อนกลับได้เหมือนการแก้อื่น
+  Future<void> _askAi() async {
+    final text = _order.trim();
+    if (text.isEmpty) return toast('พิมพ์สิ่งที่อยากให้แก้ก่อน');
+    _pause();
+    setState(() => _asking = true);
+    try {
+      final (p, say) = await app.ai.edit(plan, c, widget.product, text, await app.pipe.frames(src), [for (final s in src) s.duration], recorded: widget.recorded);
+      if (!mounted) return;
+      _mark();
+      setState(() {
+        plan = p;
+        sel = null;
+        _order = '';
+        _said = say;
+        _layout();
+        // ฉากที่เปลี่ยนเป็นวิดีโออื่นต้องมีจุดเริ่มเสมอ
+        for (final (i, l) in lines.indexed) {
+          l['stickers'] ??= [];
+          if (l['clip'] == null || l['start'] == null) {
+            final s = shots.firstWhere((s) => s.line == i);
+            l.addAll({'clip': s.src, 'start': s.start});
+          }
+        }
+        _layout();
+      });
+      _seek(0);
+    } finally {
+      if (mounted) setState(() => _asking = false);
+    }
+  }
+
+  List<Widget> _aiPanel() => app.ai.ready
+      ? [
+          if (_said.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 4), child: Semantics(liveRegion: true, child: Text('$_said\nไม่ถูกใจกดย้อนกลับด้านบนได้', style: const TextStyle(color: _soft, fontSize: 14)))),
+          Theme(data: theme(), child: DefaultTextStyle.merge(style: const TextStyle(color: Colors.white), child: Field('บอก ${app.ai.name} ว่าอยากให้แก้อะไร', _order, (v) => _order = v, lines: 2, max: 1000, hint: 'เช่น ทำให้เร็วขึ้น ซูมตอนพูดราคา ตัดฉากที่ 3 ออก'))),
+          const SizedBox(height: 10),
+          Busy('ให้ AI แก้', _askAi, filled: true, style: yellow, icon: Icons.auto_fix_high, doing: '${app.ai.name} กำลังแก้ อาจใช้เวลา 1-2 นาที'),
+        ]
+      : [const Text('ใส่ API key ของ Claude หรือ Gemini ในหน้าตั้งค่าก่อน แล้วพิมพ์สั่งให้ AI ตัดต่อได้เลย', style: TextStyle(color: _soft))];
+
   Future<void> _done() async {
     _pause();
     if (lines.every((l) => '${l['text']}'.trim().isEmpty && l['dur'] == null && l['quiet'] != true)) throw AppError('คลิปต้องมีอย่างน้อย 1 ฉากที่มีคำพูด');
@@ -418,17 +460,18 @@ class _EditorPageState extends State<EditorPage> with SingleTickerProviderStateM
         backgroundColor: _bg,
         resizeToAvoidBottomInset: true,
         appBar: AppBar(title: const Text('ตัดต่อ'), actions: [
-          IconButton(tooltip: 'ย้อนกลับ', onPressed: undo.isEmpty ? null : () => _back(undo, redo), icon: const Icon(Icons.undo), disabledColor: const Color(0xFF5B6B88)),
-          IconButton(tooltip: 'ทำซ้ำที่ย้อน', onPressed: redo.isEmpty ? null : () => _back(redo, undo), icon: const Icon(Icons.redo), disabledColor: const Color(0xFF5B6B88)),
-          Padding(padding: const EdgeInsets.only(right: 8, left: 4), child: Busy(widget.action, _done, filled: true, style: yellow)),
+          IconButton(tooltip: 'ย้อนกลับ', onPressed: undo.isEmpty || _asking ? null : () => _back(undo, redo), icon: const Icon(Icons.undo), disabledColor: const Color(0xFF5B6B88)),
+          IconButton(tooltip: 'ทำซ้ำที่ย้อน', onPressed: redo.isEmpty || _asking ? null : () => _back(redo, undo), icon: const Icon(Icons.redo), disabledColor: const Color(0xFF5B6B88)),
+          Padding(padding: const EdgeInsets.only(right: 8, left: 4), child: Busy(widget.action, _asking ? null : _done, filled: true, style: yellow)),
         ]),
-        body: SafeArea(child: Column(children: [
+        // ระหว่างรอ AI ห้ามแก้ เพราะคำตอบอิงจากคลิปตอนที่สั่ง
+        body: SafeArea(child: AbsorbPointer(absorbing: _asking, child: Column(children: [
           Expanded(child: Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 4), child: Center(child: AspectRatio(aspectRatio: 9 / 16, child: LayoutBuilder(builder: (_, b) => _stage(b.maxWidth)))))),
           _transport(),
           SizedBox(height: 78, child: _strip()),
           SizedBox(height: 190, child: _panel()),
           _tools(),
-        ])),
+        ]))),
       ),
     );
   }
@@ -478,7 +521,7 @@ class _EditorPageState extends State<EditorPage> with SingleTickerProviderStateM
         height: 62, color: ink,
         child: SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 6), child: Row(children: [
           for (final (id, icon, name) in const [
-            ('cut', Icons.content_cut, 'ฉาก'), ('preset', Icons.auto_awesome, 'สไตล์'), ('transition', Icons.compare_arrows, 'เปลี่ยนฉาก'), ('motion', Icons.zoom_in, 'เคลื่อนไหว'), ('grade', Icons.palette_outlined, 'ฟิลเตอร์'),
+            ('cut', Icons.content_cut, 'ฉาก'), ('ai', Icons.auto_fix_high, 'สั่ง AI'), ('preset', Icons.auto_awesome, 'สไตล์'), ('transition', Icons.compare_arrows, 'เปลี่ยนฉาก'), ('motion', Icons.zoom_in, 'เคลื่อนไหว'), ('grade', Icons.palette_outlined, 'ฟิลเตอร์'),
             ('fx', Icons.blur_on, 'เอฟเฟกต์'), ('sticker', Icons.star_outline, 'สติกเกอร์'), ('text', Icons.subtitles_outlined, 'ซับ'), ('sound', Icons.music_note, 'เสียง'),
           ])
             Semantics(selected: tool == id, button: true, child: InkWell(
@@ -533,6 +576,7 @@ class _EditorPageState extends State<EditorPage> with SingleTickerProviderStateM
               _head('ลุคของป้ายและพาดหัว'),
               _wrap([for (final l in looks) _chip(l.name, plan['theme'] == l.id, () => _do(() => plan['theme'] = l.id))]),
             ],
+          'ai' => _aiPanel(),
           'transition' => [_scope(), if (!all && at == 0) const Text('ฉากแรกไม่มีฉากก่อนหน้า เลือกฉากอื่นหรือทุกฉาก', style: TextStyle(color: _soft)) else _names('transition', {for (final e in transitions.entries) e.key: e.value.$1})],
           'motion' => [_scope(), _names('motion', motionNames)],
           'fx' => [_scope(), _names('fx', fxNames)],

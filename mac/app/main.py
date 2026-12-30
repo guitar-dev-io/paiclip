@@ -7,7 +7,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from PIL import Image, ImageOps
-from . import ai, db, media, pipeline, product, render, sounds, textth, tts
+from . import ai, claude_cli, db, media, pipeline, product, render, sounds, textth, tts
 
 PORT = int(os.environ.get("PORT", 8787))
 WEB = db.ROOT / "web"
@@ -125,7 +125,7 @@ def unpair(id: str):
 @app.get("/api/boot")
 def boot(req: Request):
     size = sum(f.stat().st_size for d in (db.MEDIA, db.CLIPS, db.CACHE, pipeline.REC) if d.exists() for f in d.rglob("*") if f.is_file())
-    return {"settings": db.public_settings(), "engines": tts.engines(), "ai": ai.ready(), "local": bool(is_local(req)), "defaults": pipeline.DEFAULT,
+    return {"settings": db.public_settings(), "engines": tts.engines(), "ai": ai.writer(), "claude": claude_cli.status(), "claude_models": claude_cli.MODELS, "local": bool(is_local(req)), "defaults": pipeline.DEFAULT,
             "looks": [{"id": k, "name": v["name"], "box": v["box"], "head": v["head"], "acc": v["acc"], "acct": v["acct"], "r": v["r"]} for k, v in render.LOOKS.items()],
             "tracks": sounds.names() + [{"id": t["id"], "name": t["name"], "own": True} for t in db.all("track")],
             "recipes": db.all("recipe"), "products": db.all("product")[:50], "devices": db.all("device"), "storage": size}
@@ -136,13 +136,14 @@ def put_settings(d: dict = Body(...)):
     for k, v in d.items():
         if k in db.DEFAULTS and isinstance(v, str):
             db.save_setting(k, v.strip()[:4000])
-    return {"settings": db.public_settings(), "engines": tts.engines(), "ai": ai.ready()}
+    st = claude_cli.status(True)
+    return {"settings": db.public_settings(), "engines": tts.engines(), "ai": ai.writer(), "claude": st}
 
 
 @app.post("/api/settings/test")
 def test_ai():
-    ai.gemini(['ตอบ {"ok":true}'], temperature=0)
-    return {"ok": True}
+    ai.ask(['ตอบ {"ok":true}'], temperature=0)
+    return {"ok": True, "ai": ai.writer()}
 
 
 @app.post("/api/voice/sample")
@@ -416,6 +417,40 @@ def approve(id: str, d: dict = Body(...)):
     return requeue(id, plan=ai.normalize({"clips": d.get("plan")}, {**j["cfg"], "theme": "auto", "headline": "", "closing": ""}, durs))
 
 
+def ai_edit(plan, cfg, text, recorded):
+    text = str(text or "").strip()[:1000]
+    if not text:
+        raise HTTPException(400, "พิมพ์สิ่งที่อยากให้แก้ก่อน")
+    if not ai.ready():
+        raise HTTPException(400, "ต่อ Claude หรือ Gemini ในหน้าตั้งค่าก่อน")
+    src = pipeline.sources(cfg)
+    if len(src) != len(cfg["media"]):
+        raise HTTPException(409, "วิดีโอต้นฉบับบางไฟล์ถูกลบไปแล้ว จึงแก้ไม่ได้")
+    p = db.get("product", cfg["product_id"]) if cfg["product_id"] else None
+    return ai.edit_plan(plan, cfg, p, text, pipeline.frames(src), [s["duration"] for s in src], recorded)
+
+
+@app.post("/api/jobs/{id}/ai-edit")
+def ai_edit_job(id: str, d: dict = Body(...)):
+    """แก้บทที่รอตรวจตามคำสั่ง บันทึกแล้วให้ตรวจอีกครั้ง"""
+    j = need("job", id)
+    n = d.get("n")
+    if j["status"] != "review" or not isinstance(n, int) or not 0 <= n < len(j["plan"]):
+        raise HTTPException(409, "งานนี้ไม่ได้รอตรวจบทแล้ว")
+    durs = [(db.get("media", m["id"]) or {}).get("duration", 0) for m in j["cfg"]["media"]]
+    # ใช้บทที่แก้ค้างอยู่บนหน้าจอ
+    plans = ai.normalize({"clips": d.get("plan") or j["plan"]}, {**j["cfg"], "theme": "auto", "headline": "", "closing": ""}, durs)
+    if n >= len(plans):
+        raise HTTPException(400, "บทของคลิปนี้ว่างอยู่")
+    plan, style, say = ai_edit(plans[n], j["cfg"], d.get("text"), False)
+    if need("job", id)["status"] != "review":
+        raise HTTPException(409, "งานนี้ไม่ได้รอตรวจบทแล้ว")
+    for l in plan["lines"]:
+        l.pop("take")
+    plans[n] = plan
+    return {**view_job(db.patch("job", id, plan=plans, cfg=pipeline.clean({**j["cfg"], **style}))), "say": say}
+
+
 @app.post("/api/jobs/{id}/rewrite")
 def rewrite(id: str):
     if need("job", id)["status"] != "review":
@@ -530,14 +565,32 @@ def remake(id: str, d: dict = Body(...)):
         plan["theme"] = cfg["theme"]
     if str(d.get("closing") or "").strip():
         plan["cta"] = str(d["closing"]).strip()[:30]
+    return requeue(copy_job(c, j, cfg, plan)["id"])
+
+
+def copy_job(c, j, cfg, plan):
+    """งานใหม่จากคลิปเดิม พร้อมเสียงที่อัดไว้ ตามลำดับบรรทัดใหม่ (take)"""
+    takes = {}
+    for i, l in enumerate(plan["lines"]):
+        takes.setdefault(str(l.pop("take", i)), []).append(i)
     new = db.add("job", dict(status="hold", stage="render", step="รอคิว", progress=0, error="", cfg=cfg, plan=[plan], clips=[], notes=[]))
     src, dst = pipeline.REC / j["id"], pipeline.REC / new["id"]
     if src.exists():
         dst.mkdir(parents=True)
         for f in src.iterdir():
             if m := re.fullmatch(rf"{c['n']}_(\d+|dub)", f.name):
-                shutil.copy(f, dst / f"0_{m[1]}")
-    return requeue(new["id"])
+                for k in ["dub"] if m[1] == "dub" else takes.get(m[1], []):
+                    shutil.copy(f, dst / f"0_{k}")
+    return new
+
+
+@app.post("/api/clips/{id}/ai-edit")
+def ai_edit_clip(id: str, d: dict = Body(...)):
+    """สั่งแก้คลิปที่ตัดแล้ว ได้คลิปใหม่ คลิปเดิมยังอยู่"""
+    c = need("clip", id)
+    j = need("job", c["job"])
+    plan, style, say = ai_edit(j["plan"][c["n"]], j["cfg"], d.get("text"), True)
+    return {**requeue(copy_job(c, j, {**pipeline.clean({**j["cfg"], **style}), "count": 1}, plan)["id"]), "say": say}
 
 
 # ---------- หน้าเว็บ ----------

@@ -63,6 +63,12 @@ class Net {
     }
   }
 
+  /// คำตอบแบบ event stream ใช้กับงานที่คิดนาน การเชื่อมต่อจะได้ไม่ขาดระหว่างรอ
+  Future<List<Map>> postEvents(String url, Map<String, String> h, Object body) async => [
+        for (final l in const LineSplitter().convert(utf8.decode(await post(url, h, body))))
+          if (l.startsWith('data:')) jsonDecode(l.substring(5)) as Map
+      ];
+
   Future<J> postJson(String url, Map<String, String> h, Object body) async => J.from(jsonDecode(utf8.decode(await post(url, h, body))) as Map);
 
   // ---------- สินค้า ----------

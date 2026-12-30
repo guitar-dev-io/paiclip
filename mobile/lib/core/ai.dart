@@ -8,6 +8,7 @@ import 'net.dart';
 import 'thai.dart';
 
 const geminiVoices = {'Leda': 'Leda สดใสวัยรุ่น', 'Kore': 'Kore หนักแน่น', 'Aoede': 'Aoede สบายๆ', 'Sulafat': 'Sulafat อบอุ่น', 'Puck': 'Puck ร่าเริง', 'Charon': 'Charon ให้ข้อมูล', 'Achird': 'Achird เป็นกันเอง', 'Fenrir': 'Fenrir ตื่นเต้น'};
+const claudeModels = {'claude-opus-5-6': 'Opus เก่งสุด', 'claude-sonnet-5-6': 'Sonnet เร็วกว่า', 'claude-haiku-5-5': 'Haiku ประหยัดสุด'};
 const consentText = 'ฉันเป็นเจ้าของเสียงนี้ และฉันยินยอมให้ Google ใช้เสียงนี้เพื่อสร้างแบบจำลองเสียงสังเคราะห์';
 const angles = ['ปัญหาที่เจอแล้วสินค้านี้ช่วย', 'โชว์จุดเด่นทีละข้อ', 'เหมาะกับใครและใช้ตอนไหน', 'พาดูรายละเอียดของใกล้ๆ', 'ไอเดียของขวัญหรือของติดบ้าน'];
 
@@ -22,7 +23,14 @@ class Ai {
   Ai(this.net, this.settings);
   static const base = 'https://generativelanguage.googleapis.com/v1beta';
   String s(String k) => settings()[k] ?? '';
-  bool get ready => s('gemini_key').isNotEmpty;
+
+  /// ถอดเสียงและพากย์ใช้ได้เฉพาะ Gemini
+  bool get gemini => s('gemini_key').isNotEmpty;
+
+  /// ตัวที่ใช้เขียนบทและแก้คลิป: อัตโนมัติจะใช้ Claude ก่อนถ้ามี key
+  String get writer => s('writer') != 'gemini' && s('claude_key').isNotEmpty ? 'claude' : s('writer') != 'claude' && gemini ? 'gemini' : '';
+  String get name => const {'claude': 'Claude', 'gemini': 'Gemini'}[writer] ?? 'AI';
+  bool get ready => writer.isNotEmpty;
   Map<String, String> get _h => {'x-goog-api-key': s('gemini_key')};
 
   static const system = '''คุณเป็นคนเขียนบทคลิปสั้นรีวิวสินค้าภาษาไทยสำหรับ TikTok, Reels และ Shopee Video
@@ -36,8 +44,42 @@ class Ai {
 
   static Map img(List<int> b, [String mime = 'image/jpeg']) => {'inline_data': {'mime_type': mime, 'data': base64Encode(b)}};
 
-  Future<J> ask(List<Object> parts, {double temp = .9, String sys = system}) async {
-    if (!ready) throw AppError('ใส่ Gemini API key ในหน้าตั้งค่าก่อน');
+  Future<J> ask(List<Object> parts, {double temp = .9, String sys = system}) => writer == 'claude' ? _claude(parts, sys) : _gemini(parts, temp, sys);
+
+  Future<J> _claude(List<Object> parts, String sys) async {
+    final model = claudeModels.containsKey(s('claude_model')) ? s('claude_model') : claudeModels.keys.first, fall = !model.contains('haiku');
+    final body = {
+      'model': model, 'max_tokens': 32000, 'stream': true, 'system': sys, 'output_config': {'effort': 'medium'},
+      // ถ้ารุ่นที่เลือกไม่ตอบ ให้ระบบส่งต่อรุ่นสำรองเอง
+      if (fall) 'fallbacks': 'default',
+      'messages': [
+        {'role': 'user', 'content': [
+          for (final p in parts)
+            if (p is Map) {'type': 'image', 'source': {'type': 'base64', 'media_type': p['inline_data']['mime_type'], 'data': p['inline_data']['data']}} else {'type': 'text', 'text': '$p'}
+        ]}
+      ],
+    };
+    for (var i = 0;; i++) {
+      final ev = await net.postEvents('https://api.anthropic.com/v1/messages', {'x-api-key': s('claude_key'), 'anthropic-version': '2026-10-21', if (fall) 'anthropic-beta': 'server-side-fallback-2026-07-01'}, body);
+      final t = StringBuffer();
+      String? stop;
+      for (final e in ev) {
+        if (e['type'] == 'content_block_delta' && e['delta']['type'] == 'text_delta') t.write(e['delta']['text']);
+        if (e['type'] == 'message_delta') stop = e['delta']['stop_reason'];
+      }
+      if (stop == 'refusal') throw AppError('Claude ไม่ตอบคำขอนี้ ลองปรับบรีฟหรือข้อมูลสินค้า');
+      try {
+        if (stop != 'end_turn') throw const FormatException();
+        final x = '$t';
+        return J.from(jsonDecode(x.substring(x.indexOf('{'), x.lastIndexOf('}') + 1)) as Map);
+      } catch (_) {
+        if (i > 0) throw AppError('AI ตอบกลับมาไม่ครบ กดลองใหม่อีกครั้ง');
+      }
+    }
+  }
+
+  Future<J> _gemini(List<Object> parts, double temp, String sys) async {
+    if (!gemini) throw AppError('ใส่ Gemini API key ในหน้าตั้งค่าก่อน');
     final body = {
       'contents': [{'role': 'user', 'parts': [for (final p in parts) p is String ? {'text': p} : p]}],
       'system_instruction': {'parts': [{'text': sys}]},
@@ -82,13 +124,88 @@ ${winners.isEmpty ? '' : 'คลิปก่อนหน้าที่ผลง
 "cta":"ชวนซื้อตอนจบ ไม่เกิน 20 ตัวอักษร","caption":"แคปชั่น 1-3 ประโยค","hashtags":["ไม่ต้องมี #","5-7 แท็ก"]}]}
 theme: tag=ของใช้/คุ้มค่า soft=ความงาม/ของขวัญ/แฟชั่น tech=ไอที/รถ/อุปกรณ์ fresh=อาหาร/บ้าน/เด็ก night=บันเทิง/ปาร์ตี้ plain=ภาพสวยอยู่แล้ว
 clip และ start คือช็อตที่ภาพตรงกับประโยค ดูจากเฟรมที่แนบ กระจายช็อตไม่ให้ซ้ำ
-label ใส่เฉพาะบรรทัดที่พูดจุดเด่น number ใส่ 1,2,3 เฉพาะตอนไล่ข้อ นอกนั้น 0 price=true เฉพาะบรรทัดที่พูดราคา''';
+label ใส่เฉพาะบรรทัดที่พูดจุดเด่น number ใส่ 1,2,3 เฉพาะตอนไล่ข้อ นอกนั้น 0 price=true เฉพาะบรรทัดที่พูดราคา${c['ai_fx'] == true ? '''
+
+แต่ละบรรทัดใส่ลูกเล่นเพิ่มได้ เฉพาะจุดที่ช่วยเล่าเรื่อง ไม่ต้องใส่ทุกบรรทัด และไม่ใส่หลายอย่างซ้อนกัน:
+$_fxHelp''' : ''}''';
     var plan = await ask([q, for (final (i, t, b) in frames) ...['clip $i วินาทีที่ ${t.toStringAsFixed(1)}', img(b)]]);
     final bad = checkText(jsonEncode(plan), product, extra);
     if (bad.isNotEmpty) {
       plan = await ask(['แก้เฉพาะคำเหล่านี้ในแผน ให้หายไปโดยความหมายยังจริงตามข้อมูลสินค้า แล้วตอบ JSON โครงเดิมทั้งหมด: ${jsonEncode(bad)}', 'ข้อมูลสินค้า: ${productText(product)}', jsonEncode(plan)], temp: .4);
     }
     return plan;
+  }
+
+  static final _fxHelp = '''trans (วิธีเข้าฉากนี้): ${jsonEncode({for (final e in transitions.entries) if (e.key != 'mix') e.key: e.value.$1})}
+motion: ${jsonEncode({...motionNames}..remove('mix'))}
+fx: ${jsonEncode(fxNames)}
+grade (สีภาพ): ${jsonEncode(gradeNames)}
+sfx (เสียงตอนเริ่มฉาก): ${jsonEncode(sounds)}
+speed (ความเร็วภาพ): ${jsonEncode(speeds)} hold: วินาทีที่ค้างภาพต่อหลังพูดจบ 0-5 flip: true=กลับซ้ายขวา
+stickers: [{"k":"text|shape","v":"ข้อความสั้น หรือชื่อรูป ${shapeNames.keys.join('|')}","x":0.5,"y":0.5,"s":1,"r":0,"a":"${animNames.keys.join('|')}","c":"สี","bg":"สีกล่องของข้อความ หรือว่าง"}] x,y คือจุดกึ่งกลางเป็นสัดส่วนของจอ พาดหัวอยู่บนสุดและซับอยู่ราว y 0.7 อย่าวางทับ สีที่ใช้ได้: ${palette.join(', ')}''';
+
+  /// แก้คลิปในหน้าตัดต่อตามคำสั่ง คืนคลิปใหม่กับสรุปสิ่งที่แก้
+  Future<(J, String)> edit(J plan, J c, Map? product, String text, List<(int, double, List<int>)> frames, List<double> durs, {bool recorded = false}) async {
+    final voice = c['voice'], lock = recorded && voice == 'dub'
+        ? 'ห้ามเพิ่ม ลบ สลับฉาก หรือแก้ text เพราะพากย์ทับทั้งคลิปไปแล้ว'
+        : voice == 'original' ? 'ห้ามแก้ clip, start หรือเพิ่มฉากใหม่ เพราะใช้เสียงพูดจากวิดีโอ สลับ ลบ หรือแก้ text ที่เป็นซับได้'
+        : recorded && voice == 'read' ? 'text ที่แก้จะเปลี่ยนเฉพาะซับ เพราะอัดเสียงไปแล้ว ฉากใหม่จะไม่มีเสียงพูด' : '';
+    final now = {
+      for (final k in ['headline', 'cta', 'theme', 'stickers']) k: plan[k], 'style': {for (final k in [...styleOptions.keys, 'music_vol']) k: c[k]},
+      'lines': [for (final (i, l) in (plan['lines'] as List).indexed) {'from': i, for (final e in (l as Map).entries) if (!const ['take', 'pinned'].contains(e.key)) e.key: e.value}],
+    };
+    final d = await ask(['''แก้คลิปนี้ตามคำสั่งของเจ้าของคลิป เปลี่ยนเฉพาะที่สั่ง ส่วนอื่นคงเดิม
+คำสั่ง: $text
+คลิปตอนนี้: ${jsonEncode(now)}
+ข้อมูลสินค้า: ${productText(product)}
+วิดีโอที่มี: ${jsonEncode([for (var i = 0; i < durs.length; i++) {'clip': i, 'seconds': durs[i].toStringAsFixed(1)}])}
+$lock
+ตอบ {"say":"สรุปสั้นๆ ว่าแก้อะไร และบอกตรงๆ ถ้ามีส่วนที่ทำไม่ได้","headline":"","cta":"","theme":"","style":{},"stickers":[],"lines":[{"from":0}]}
+lines คือทุกฉากของคลิปใหม่ตามลำดับที่จะเล่น from คือเลขฉากเดิม ใส่เฉพาะช่องที่เปลี่ยน ช่องที่อยากเอาออกให้ใส่ null ฉากใหม่ใช้ from null แล้วใส่ text (ว่างได้), clip, start ฉากที่ไม่อยู่ใน lines จะถูกลบ
+ช่องอื่นนอกจาก lines ใส่เฉพาะที่เปลี่ยน stickers ชั้นนอกคือสติกเกอร์ที่แสดงทั้งคลิป ถ้าใส่ stickers ที่ไหนต้องใส่ให้ครบทุกอันของที่นั้น
+แต่ละฉากใช้ได้: text, clip, start, label, number, price และ
+$_fxHelp
+style ใช้กับทั้งคลิป ค่าที่ใช้ได้: ${jsonEncode(styleOptions)} และ music_vol 0.1-1.5 ถ้าเปลี่ยน transition, motion, fx, grade ทั้งคลิป ให้ใส่ trans, motion, fx, grade ของฉากที่ตั้งไว้เองเป็น null ด้วย
+theme: ${jsonEncode({for (final l in looks) l.id: l.name})}''', for (final (i, t, b) in frames) ...['clip $i วินาทีที่ ${t.toStringAsFixed(1)}', img(b)]], temp: .4);
+    return (applyEdit(plan, d, voice, durs, recorded: recorded), cut(d['say'], 300).isEmpty ? 'แก้ให้แล้ว' : cut(d['say'], 300));
+  }
+
+  /// รวมคำตอบของ AI เข้ากับคลิปเดิม รับเฉพาะค่าที่ตัวตัดต่อรู้จัก
+  static J applyEdit(J plan, Map d, String voice, List<double> durs, {bool recorded = false}) {
+    J copy(Object? x) => J.from(jsonDecode(jsonEncode(x)) as Map);
+    final out = copy(plan), old = out['lines'] as List, dub = recorded && voice == 'dub', own = voice == 'original', lines = <J>[];
+    for (final x in d['lines'] is List ? (d['lines'] as List).take(60) : const []) {
+      if (x is! Map) continue;
+      final k = x['from'] is int && x['from'] >= 0 && x['from'] < old.length ? x['from'] as int : null;
+      if (k == null && (dub || own)) continue;
+      final l = k == null ? <String, dynamic>{'text': '', 'clip': 0, 'start': 0.0, 'label': '', 'number': 0, 'price': false, 'pinned': true, 'stickers': []} : copy(old[k]);
+      for (final f in const ['trans', 'motion', 'fx', 'grade', 'sfx', 'speed', 'hold', 'flip', 'mute']) {
+        if (x.containsKey(f) && x[f] == null) l.remove(f);
+      }
+      l.addAll(cleanFx(x));
+      if (x['text'] is String && !dub) l['text'] = cut(x['text'], 400);
+      if (x['label'] is String) l['label'] = cut(x['label'], 30);
+      if (x['number'] is num) l['number'] = (x['number'] as num).toInt().clamp(0, 20);
+      if (x['price'] is bool) l['price'] = x['price'];
+      if (!own) {
+        final n = x['clip'], v = x['start'];
+        if (n is int && n >= 0 && n < durs.length && n != l['clip']) l.addAll({'clip': n, 'start': 0.0, 'pinned': true});
+        if (v is num && l['clip'] is int) l.addAll({'start': v.toDouble().clamp(0.0, max(0.0, durs[l['clip']] - .5)), 'pinned': true});
+      }
+      // ฉากใหม่ยังไม่มีเสียงอัด จึงเป็นฉากไม่มีคำพูด
+      if (k == null && recorded && voice == 'read') l['text'] = '';
+      if (l['dur'] == null) '${l['text']}'.isEmpty ? l['quiet'] = true : l.remove('quiet');
+      lines.add(l);
+    }
+    final same = lines.length == old.length && [for (final (i, x) in (d['lines'] as List? ?? const []).indexed) x is Map && x['from'] == i].every((x) => x);
+    if ((d['lines'] is List && (d['lines'] as List).isNotEmpty) && lines.isEmpty) throw AppError('AI แก้แล้วไม่เหลือฉากในคลิป ลองสั่งใหม่ให้ชัดขึ้น');
+    if (lines.isNotEmpty && (!dub || same)) out['lines'] = lines;
+    if (d['headline'] is String && cut(d['headline'], 60).isNotEmpty) out['headline'] = cut(d['headline'], 60);
+    if (d['cta'] is String && cut(d['cta'], 30).isNotEmpty) out['cta'] = cut(d['cta'], 30);
+    if (looks.any((l) => l.id == d['theme'])) out['theme'] = d['theme'];
+    if (d['stickers'] is List) out['stickers'] = cleanFx({'stickers': d['stickers']})['stickers'];
+    out['style'] = {...?out['style'] as Map?, ...cleanStyle(d['style'])};
+    return out;
   }
 
   /// ไม่มี API key: ประกอบบทจากข้อมูลสินค้า
@@ -157,6 +274,7 @@ label ใส่เฉพาะบรรทัดที่พูดจุดเ�
           'text': cut(l['text'], 400), 'clip': ok ? k : null, 'start': ok ? max(0.0, (Net.number(l['start']) ?? 0).toDouble()) : 0.0, 'label': cut(l['label'], 30),
           'number': (Net.number(l['number']) ?? 0).toInt().clamp(0, 20), 'price': l['price'] == true,
           if (l['dur'] is num) 'dur': (l['dur'] as num).toDouble(),
+          if (c['ai_fx'] == true) ...cleanFx(l),
         });
       }
       if (lines.isEmpty) continue;
@@ -190,12 +308,12 @@ label ใส่เฉพาะบรรทัดที่พูดจุดเ�
     final out = [for (final _ in wavs) <String, dynamic>{'text': '', 'flub': false}];
     for (var o = 0; o < wavs.length; o += 20) {
       final part = wavs.skip(o).take(20).toList();
-      final d = await ask([
+      final d = await _gemini([
         '''ถอดเสียงภาษาไทยของไฟล์เสียง ${part.length} ช่วงตามลำดับ คำต่อคำ ไม่แต่งเพิ่ม
 flub=true ถ้าช่วงนั้นพูดผิด พูดค้าง หรือพูดซ้ำกับช่วงถัดไปที่พูดได้ดีกว่า ถ้าไม่มีเสียงพูดให้ text ว่าง
 ตอบ {"segments":[{"i":0,"text":"","flub":false}]}''',
         for (var i = 0; i < part.length; i++) ...['ช่วง $i', img(part[i], 'audio/wav')],
-      ], temp: .1);
+      ], .1, system);
       for (final x in d['segments'] as List? ?? []) {
         final i = x is Map ? Net.number(x['i'])?.toInt() : null;
         if (i != null && i >= 0 && i < part.length) out[o + i] = {'text': cut(x['text'], 400), 'flub': x['flub'] == true};
@@ -214,7 +332,7 @@ flub=true ถ้าช่วงนั้นพูดผิด พูดค้า
       if (s('eleven_key').isEmpty || v.isEmpty) throw AppError('ใส่ ElevenLabs API key และ Voice ID ในหน้าตั้งค่าก่อน');
       return net.post('https://api.elevenlabs.io/v1/text-to-speech/$v?output_format=mp3_44100_128', {'xi-api-key': s('eleven_key')}, {'text': text, 'model_id': s('eleven_model')});
     }
-    if (!ready) throw AppError('ใส่ Gemini API key ในหน้าตั้งค่าก่อน');
+    if (!gemini) throw AppError('ใส่ Gemini API key ในหน้าตั้งค่าก่อน');
     final r = await net.postJson('$base/interactions', _h, {
       'model': s('gemini_tts_model'),
       'input': [{'type': 'user_input', 'content': [{'type': 'text', 'text': text, 'annotations': [{'type': 'speech_metadata', 'style': 'natural, upbeat Thai product reviewer, clear and friendly'}]}]}],

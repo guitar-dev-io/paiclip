@@ -117,7 +117,7 @@ class Job:
         if not segs:
             raise media.MediaError("ไม่พบเสียงพูดในวิดีโอ เลือกแบบเสียงอื่นได้ที่แท็บเสียง")
         text, meta = [{"text": "", "flub": False}] * len(segs), {}
-        if ai.ready():
+        if ai.gemini_ready():
             self.say("กำลังถอดเสียงพูด", 0.3)
             text = []
             for k in range(0, len(wavs), 20):
@@ -134,7 +134,7 @@ class Job:
             total += b - a
         if not lines:
             raise media.MediaError("ทุกช่วงถูกมองว่าพูดผิด ปิดตัวเลือกตัดช่วงพูดผิดแล้วลองใหม่")
-        if ai.ready():
+        if ai.ready() and any(l["text"] for l in lines):
             meta = ai.meta_for_transcript([l["text"] for l in lines], self.product, self.cfg)
         clip = {"headline": (self.product or {}).get("name", "")[:30], **(meta if isinstance(meta, dict) else {}), "lines": lines}
         return ai.normalize({"clips": [clip]}, self.cfg, [s["duration"] for s in src], guess_theme(self.product))
@@ -148,11 +148,11 @@ class Job:
         if ai.ready():
             f = frames(src)
             self.say("AI กำลังเขียนบทและเลือกช็อต", 0.35)
-            p = ai.write_plan(self.cfg, self.product, f, durs, winners() if self.cfg["learn"] else None)
+            p = ai.write_plan(self.cfg, self.product, f, durs, winners() if self.cfg["learn"] else None, self.stop)
         else:
             if not self.product:
-                raise ai.AIError("ใส่สินค้าก่อน หรือใส่ Gemini API key ในหน้าตั้งค่าเพื่อให้ AI เขียนบทจากภาพ")
-            self.note("บทนี้ประกอบจากข้อมูลสินค้าที่กรอก ใส่ Gemini API key เพื่อให้ AI เขียนบทและเลือกช็อต")
+                raise ai.AIError("ใส่สินค้าก่อน หรือต่อ Claude หรือ Gemini ในหน้าตั้งค่าเพื่อให้ AI เขียนบทจากภาพ")
+            self.note("บทนี้ประกอบจากข้อมูลสินค้าที่กรอก ต่อ Claude หรือ Gemini ในหน้าตั้งค่าเพื่อให้ AI เขียนบทและเลือกช็อต")
             p = ai.template_plan(self.cfg, self.product, durs)
         return ai.normalize(p, self.cfg, durs, guess_theme(self.product))
 
@@ -260,7 +260,8 @@ def loop():
         except media.Canceled:
             db.patch("job", j["id"], status="canceled", step="")
         except (ai.AIError, media.MediaError) as e:
-            db.patch("job", j["id"], status="error", error=str(e), step="")
+            # กดหยุดระหว่างรอ AI ไม่ใช่ข้อผิดพลาด
+            db.patch("job", j["id"], **({"status": "canceled"} if j["id"] in canceled else {"status": "error", "error": str(e)}), step="")
         except Exception as e:
             log.exception("job failed")
             db.patch("job", j["id"], status="error", error=f"เกิดข้อผิดพลาดที่ไม่คาดคิด ({type(e).__name__}) กดลองใหม่ได้", step="")

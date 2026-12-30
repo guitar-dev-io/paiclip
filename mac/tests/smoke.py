@@ -1,6 +1,7 @@
 """ทดสอบทั้งระบบแบบออฟไลน์: จำลอง AI และเสียง แล้วตัดคลิปจริง"""
 import json, os, sys, tempfile, time
 from pathlib import Path
+os.environ["CLAUDE_CLI"] = "/nonexistent"  # ไม่ใช้ Claude จริงในเครื่องที่ทดสอบ
 os.environ["DATA_DIR"] = os.environ.get("DATA_DIR") or tempfile.mkdtemp()
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np

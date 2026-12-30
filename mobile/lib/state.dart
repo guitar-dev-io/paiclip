@@ -94,10 +94,10 @@ class PhoneHost implements Host {
   }
 }
 
-const _secret = {'gemini_key', 'eleven_key', 'shopee_secret'};
+const _secret = {'claude_key', 'gemini_key', 'eleven_key', 'shopee_secret'};
 const settingDefaults = {
   'gemini_key': '', 'gemini_model': 'gemini-3.8-flash', 'gemini_tts_model': 'gemini-3.8-flash-tts', 'eleven_key': '', 'eleven_model': 'eleven_v3', 'eleven_voice': '',
-  'shopee_app_id': '', 'shopee_secret': '', 'extra_banned': '', 'ask': '1',
+  'shopee_app_id': '', 'shopee_secret': '', 'extra_banned': '', 'ask': '1', 'writer': 'auto', 'claude_key': '', 'claude_model': 'claude-opus-5-6',
 };
 
 class AppState extends ChangeNotifier {

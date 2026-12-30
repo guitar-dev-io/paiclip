@@ -91,6 +91,51 @@ const motionExpr = {
   'punch': ('(1+.35*pow(max(0,1-on/9),2))', '0', '0', ''), 'pulse': ('(1+.08*exp(-7*mod(on/30,.5)))', '0', '0', ''), 'shake': ('1.07', '.02*sin(on*2.3)', '.012*cos(on*3.1)', ''), 'swing': ('1.12', '0', '0', '(.035*sin(on/7.5))'),
 };
 
+/// ค่ารายฉากที่ AI ใส่ได้ ค่าที่ตัวตัดต่อไม่รู้จักจะถูกทิ้ง
+J cleanFx(Map l) {
+  final v = l['speed'];
+  return {
+    if (transitions.containsKey(l['trans']) && l['trans'] != 'mix') 'trans': l['trans'],
+    if (motionNames.containsKey(l['motion']) && l['motion'] != 'mix') 'motion': l['motion'],
+    if (fxNames.containsKey(l['fx'])) 'fx': l['fx'],
+    if (grades.containsKey(l['grade'])) 'grade': l['grade'],
+    if (sounds.containsKey(l['sfx'])) 'sfx': l['sfx'],
+    if (v is num) 'speed': speeds.reduce((a, b) => (a - v).abs() <= (b - v).abs() ? a : b),
+    if (l['hold'] is num) 'hold': (l['hold'] as num).toDouble().clamp(0.0, 5.0),
+    for (final k in const ['flip', 'mute']) if (l[k] is bool) k: l[k],
+    if (l['stickers'] is List) 'stickers': [for (final s in (l['stickers'] as List).take(4)) ?_sticker(s)],
+  };
+}
+
+J? _sticker(Object? s) {
+  if (s is! Map) return null;
+  final text = s['k'] == 'text', v = '${s['v'] ?? ''}'.trim();
+  if (text ? v.isEmpty : !shapeNames.containsKey(v)) return null;
+  double n(String k, double d, double lo, double hi) => s[k] is num ? (s[k] as num).toDouble().clamp(lo, hi) : d;
+  String color(String k, String d) => palette.contains(s[k]) ? s[k] : d;
+  return {
+    'k': text ? 'text' : 'shape', 'v': v.length > 40 ? v.substring(0, 40) : v, 'x': n('x', .5, .08, .92), 'y': n('y', .52, .08, .92), 's': n('s', 1, .3, 3), 'r': n('r', 0, -180, 180),
+    'a': animNames.containsKey(s['a']) ? s['a'] : 'pop', 'c': color('c', text ? 'FFFFFF' : 'FFE100'), if (text) 'bg': s['bg'] == '' ? '' : color('bg', 'E4002B'),
+  };
+}
+
+/// ค่าทั้งคลิปที่ AI เปลี่ยนได้
+const styleOptions = <String, List<Object>>{
+  'transition': ['cut', 'mix', 'flash', 'dip', 'fade', 'slideleft', 'slideup', 'wipeleft', 'circleopen', 'zoomin', 'pixelize', 'hblur'],
+  'motion': ['auto', 'none', 'mix', 'zoomin', 'zoomout', 'left', 'right', 'up', 'punch', 'pulse', 'shake', 'swing'],
+  'fx': ['none', 'vignette', 'glow', 'grain', 'glitch', 'vhs', 'cinema'],
+  'grade': ['none', 'bright', 'clean', 'warm', 'vivid', 'food', 'cool', 'teal', 'film', 'vintage', 'mono'],
+  'sub_style': ['pop', 'karaoke', 'hi', 'word', 'type', 'box'], 'sub_pos': ['low', 'mid', 'bottom'], 'sub_size': ['s', 'm', 'l'], 'sub_color': ['', ...palette],
+  'sfx': ['none', 'light', 'full'], 'music': ['auto', 'none', 'soft', 'bright', 'drive', 'cool'],
+  'subs': [true, false], 'head': [true, false], 'labels': [true, false], 'numbers': [true, false], 'price_tag': [true, false], 'backdrop': [true, false], 'progress_bar': [true, false],
+};
+J cleanStyle(Object? d) => d is! Map
+    ? {}
+    : {
+        for (final e in styleOptions.entries) if (e.value.contains(d[e.key])) e.key: d[e.key],
+        if (d['music_vol'] is num) 'music_vol': (d['music_vol'] as num).toDouble().clamp(.1, 1.5),
+      };
+
 const shapeNames = {'arrow': 'ลูกศร', 'ring': 'วงเน้น', 'star': 'ดาว', 'heart': 'หัวใจ', 'burst': 'ระเบิด', 'check': 'ถูก', 'cross': 'ผิด', 'bolt': 'สายฟ้า'};
 
 /// เส้นของสติกเกอร์ (คำสั่ง m l b แบบ ASS) ในกรอบกว้าง [size]
@@ -119,7 +164,7 @@ const defaults = <String, Object>{
   'brief': '', 'mode': 'voice', 'voice': 'ai', 'engine': 'device', 'voice_name': '', 'speed': 1.1, 'count': 1, 'length': 20,
   'theme': 'auto', 'headline': '', 'closing': '', 'head': true, 'subs': true, 'labels': true, 'numbers': true, 'price_tag': true, 'endcard': true, 'backdrop': false,
   'music': 'auto', 'music_vol': 0.7, 'sfx': 'light', 'review': true, 'fit': 'auto', 'grade': 'none', 'learn': false, 'cut_flubs': true, 'transition': 'cut',
-  'motion': 'auto', 'fx': 'none', 'sub_style': 'pop', 'sub_pos': 'low', 'sub_size': 'm', 'sub_color': '', 'progress_bar': false,
+  'motion': 'auto', 'fx': 'none', 'sub_style': 'pop', 'sub_pos': 'low', 'sub_size': 'm', 'sub_color': '', 'progress_bar': false, 'ai_fx': true,
 };
 
 /// ค่าที่บันทึกไว้อาจมาจากเวอร์ชันเก่า: ชนิดผิดให้กลับเป็นค่าเริ่มต้น

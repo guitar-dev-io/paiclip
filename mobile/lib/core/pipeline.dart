@@ -113,6 +113,24 @@ class Pipeline {
     return out;
   }
 
+  /// ภาพนิ่งจากทุกวิดีโอ ให้ AI ดูว่าช็อตไหนมีอะไร
+  Future<List<(int, double, List<int>)>> frames(List<Source> src, [void Function(double)? progress]) async {
+    final out = <(int, double, List<int>)>[], per = (24 ~/ src.length).clamp(2, 6);
+    for (var i = 0; i < min(12, src.length); i++) {
+      final n = src[i].image ? 1 : per;
+      for (var k = 0; k < n; k++) {
+        final t = src[i].duration * (k + .5) / n, f = media.temp('jpg');
+        await media.frame(src[i].path, t, 384, f.path, src[i].m);
+        if (f.existsSync()) {
+          out.add((i, t, f.readAsBytesSync()));
+          f.deleteSync();
+        }
+      }
+      progress?.call((i + 1) / src.length);
+    }
+    return out;
+  }
+
   // ---------- นำเข้าไฟล์ ----------
   Future<J> importMedia(String from, String name, {required bool image}) async {
     final id = Store.newId(), i = from.lastIndexOf('.'), ext = i > from.lastIndexOf('/') ? from.substring(i).toLowerCase() : '';
@@ -268,23 +286,11 @@ class _Task {
     say('กำลังดูวิดีโอ', .05);
     if (cfg['voice'] == 'original') return _original(src, durs, guess);
     if (!p.ai.ready) {
-      if (product == null) throw AppError('ใส่สินค้าก่อน หรือใส่ Gemini API key ในหน้าตั้งค่าเพื่อให้ AI เขียนบทจากภาพ');
-      note('บทนี้ประกอบจากข้อมูลสินค้า ใส่ Gemini API key เพื่อให้ AI เขียนบทและเลือกช็อต');
+      if (product == null) throw AppError('ใส่สินค้าก่อน หรือใส่ API key ของ Claude หรือ Gemini ในหน้าตั้งค่าเพื่อให้ AI เขียนบทจากภาพ');
+      note('บทนี้ประกอบจากข้อมูลสินค้า ใส่ API key ของ Claude หรือ Gemini ในหน้าตั้งค่า เพื่อให้ AI เขียนบทและเลือกช็อต');
       return Ai.normalize(Ai.template(cfg, product!, p.th), cfg, durs, guess);
     }
-    final frames = <(int, double, List<int>)>[], per = (24 ~/ src.length).clamp(2, 6);
-    for (var i = 0; i < min(12, src.length); i++) {
-      final n = src[i].image ? 1 : per;
-      for (var k = 0; k < n; k++) {
-        final t = src[i].duration * (k + .5) / n, f = p.media.temp('jpg');
-        await p.media.frame(src[i].path, t, 384, f.path, src[i].m);
-        if (f.existsSync()) {
-          frames.add((i, t, f.readAsBytesSync()));
-          f.deleteSync();
-        }
-      }
-      say('กำลังดูวิดีโอ', .05 + .3 * (i + 1) / src.length);
-    }
+    final frames = await p.frames(src, (v) => say('กำลังดูวิดีโอ', .05 + .3 * v));
     say('AI กำลังเขียนบทและเลือกช็อต', .4);
     return Ai.normalize(await p.ai.writePlan(cfg, product, frames, durs, cfg['learn'] == true ? _winners() : const [], p.settings()['extra_banned'] ?? ''), cfg, durs, guess);
   }
@@ -311,7 +317,7 @@ class _Task {
     }
     if (segs.isEmpty) throw AppError('ไม่พบเสียงพูดในวิดีโอ เลือกแบบเสียงอื่นได้ที่หัวข้อเสียงพูด');
     var text = [for (final _ in segs) <String, dynamic>{'text': '', 'flub': false}];
-    if (p.ai.ready) {
+    if (p.ai.gemini) {
       say('กำลังถอดเสียงพูด', .3);
       text = await p.ai.transcribe(wavs);
     } else {
@@ -327,7 +333,7 @@ class _Task {
       total += b - a;
     }
     if (lines.isEmpty) throw AppError('ทุกช่วงถูกมองว่าพูดผิด ปิดตัวเลือกตัดช่วงพูดผิดแล้วลองใหม่');
-    final meta = p.ai.ready ? await p.ai.metaFor([for (final l in lines) l['text']], product, cfg) : <String, dynamic>{};
+    final meta = p.ai.ready && lines.any((l) => l['text'] != '') ? await p.ai.metaFor([for (final l in lines) l['text']], product, cfg) : <String, dynamic>{};
     return Ai.normalize({'clips': [{'headline': product?['name'], ...meta, 'lines': lines}]}, cfg, durs, guess);
   }
 

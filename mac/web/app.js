@@ -170,6 +170,7 @@ function vReview() {
   sheet('ตรวจบทก่อนตัด', h`${rv.plan.map((c, n) => h`${rv.plan.length > 1 ? h`<h2 style="margin-top:${n ? 28 : 0}px">คลิปที่ ${n + 1}${c.angle ? ': ' + c.angle : ''}</h2>` : ''}
   <div class="g2"><label class="f">พาดหัว<input data-rv="${n}.headline" value="${c.headline}" maxlength="60"></label><label class="f">ลุค<select data-rv="${n}.theme">${B.looks.map(l => h`<option value="${l.id}" ${l.id === c.theme ? 'selected' : ''}>${l.name}</option>`)}</select></label></div>${c.reason ? h`<p class="m" style="margin-top:8px">${c.reason}</p>` : ''}
   ${rv.cfg.endcard && h`<label class="f" style="margin-top:12px">ข้อความชวนซื้อตอนจบ<input data-rv="${n}.cta" value="${c.cta}" maxlength="30"></label>`}
+  ${B.ai ? h`<label class="f" style="margin-top:12px">สั่ง AI แก้คลิปนี้<textarea rows="2" id="ai-${n}" maxlength="1000" placeholder="เช่น เปิดเรื่องให้แรงขึ้น ตัดประโยคที่ 3 ออก แล้วเปลี่ยนเพลงให้เร็ว"></textarea></label>${rv.plan.length > 1 ? h`<p class="m">ถ้าสั่งเรื่องเพลง สีภาพ หรือความเร็ว จะเปลี่ยนทุกคลิปในงานนี้</p>` : ''}<button class="btn sm" style="margin-top:8px" data-act="rvai" data-v="${n}">ให้ AI แก้</button>${rv.say?.[n] ? h`<p class="m" role="status" style="margin-top:8px">${rv.say[n]}</p>` : ''}` : ''}
   <h3>บทพูด</h3>${c.lines.map((l, i) => h`<div class="ln"><b>${i + 1}</b><textarea rows="2" data-rv="${n}.lines.${i}.text" aria-label="ประโยคที่ ${i + 1}">${l.text}</textarea><input class="lab" data-rv="${n}.lines.${i}.label" value="${l.label}" placeholder="ป้ายบนภาพ" aria-label="ป้ายของประโยคที่ ${i + 1}"><button class="btn sm x del" style="min-height:44px" data-act="rvdel" data-v="${n}.${i}" aria-label="ลบประโยคที่ ${i + 1}">×</button>${warn(rv.checks?.[n]?.[i])}</div>`)}
   ${rv.cfg.voice === 'original' ? '' : h`<button class="lnk" data-act="rvadd" data-v="${n}">เพิ่มประโยค</button>`}
   <div class="g2" style="margin-top:12px"><label class="f">แคปชั่น<textarea rows="3" data-rv="${n}.caption">${c.caption}</textarea></label><label class="f">แฮชแท็ก คั่นด้วยเว้นวรรค<textarea rows="3" data-rv="${n}.hashtags">${c.hashtags.map(t => '#' + t).join(' ')}</textarea></label></div>${warn(rv.head_checks?.[n]) && h`<p class="err m">${rv.head_checks[n].map(x => `${x.word}: ${x.why}`).join(', ')}</p>`}`)}`,
@@ -177,6 +178,11 @@ function vReview() {
 }
 act.rvdel = b => { const [n, i] = b.dataset.v.split('.').map(Number); if (rv.plan[n].lines.length < 2) return toast('ต้องเหลืออย่างน้อย 1 ประโยค'); rv.plan[n].lines.splice(i, 1); rv.checks?.[n]?.splice(i, 1); vReview() };
 act.rvadd = b => { rv.plan[b.dataset.v].lines.push({ text: '', label: '', clip: null, start: 0, number: 0, price: false }); vReview() };
+const aiName = () => ({ claude: 'Claude', gemini: 'Gemini' })[B.ai] || 'AI';
+// ระหว่างรอ AI ปิดทั้งแผ่น กันการพิมพ์แก้แล้วถูกทับ
+const waitAI = async (b, f) => { const s = $('#sheet .sb2'), t = b.textContent, foot = $('#sheet .foot'); b.textContent = `${aiName()} กำลังแก้ อาจใช้เวลา 1-2 นาที`; for (const x of [s, foot]) if (x) x.inert = true; try { return await f() } finally { b.textContent = t; for (const x of [s, foot]) if (x) x.inert = false } };
+act.rvai = b => waitAI(b, async () => { const n = +b.dataset.v, id = rv.id, r = await api('POST', `/jobs/${id}/ai-edit`, { n, text: $('#ai-' + n).value, plan: rv.plan }); if (rv.id !== id || !$('#sheet').open) return toast('AI แก้บทเสร็จแล้ว เปิดตรวจได้'); r.say = { ...rv.say, [n]: r.say }; rv = r; vReview() });
+act.clipai = b => waitAI(b, async () => { const r = await api('POST', `/clips/${cur.id}/ai-edit`, { text: $('#clip-ai').value }); act.close(); page = 'jobs'; await refresh(); draw(); toast(r.say) });
 act.rvok = async () => { await jpost(rv.id, 'approve', { plan: rv.plan }); act.close(); toast('รับบทแล้ว กำลังทำต่อ') };
 act.rvnew = async () => { await jpost(rv.id, 'rewrite'); act.close() };
 // อัดเสียง
@@ -222,6 +228,7 @@ act.clip = b => {
   <label class="f" style="margin-top:16px">แคปชั่นและแฮชแท็ก<textarea rows="6" id="cap">${capt(c)}</textarea></label><div class="row" style="margin-top:8px"><button class="btn sm" data-act="cpcap">คัดลอกแคปชั่น</button>${c.link ? h`<button class="btn sm" data-act="cp" data-v="${c.link}">คัดลอกลิงก์สินค้า</button>` : ''}</div>
   <label class="tg" style="margin-top:12px"><span>โพสต์แล้ว</span><input type="checkbox" role="switch" data-chg="posted" ${c.posted ? 'checked' : ''}></label>
   <div class="g2"><label class="f">ยอดวิว<input inputmode="numeric" data-chg="stat" data-k="views" value="${c.views}"></label><label class="f">ค่าคอมที่ได้ (บาท)<input inputmode="decimal" data-chg="stat" data-k="commission" value="${c.commission}"></label></div>
+  ${B.ai ? h`<h3>สั่ง AI แก้คลิปนี้</h3><textarea rows="2" id="clip-ai" maxlength="1000" aria-label="สั่ง AI แก้คลิปนี้" placeholder="เช่น สลับเอาจุดเด่นเรื่องน้ำหนักขึ้นก่อน และทำภาพให้สดขึ้น"></textarea><div class="row" style="margin-top:8px"><button class="btn sm" data-act="clipai">ให้ AI แก้แล้วตัดใหม่</button></div><p class="m">ได้เป็นคลิปใหม่ คลิปเดิมยังอยู่</p>` : ''}
   <h3>ทำคลิปนี้ใหม่จากบทเดิม</h3><div class="g2"><label class="f">ลุค<select id="r-theme">${B.looks.map(l => h`<option value="${l.id}" ${l.id === c.theme ? 'selected' : ''}>${l.name}</option>`)}</select></label><label class="f">ความเร็วเสียง<select id="r-speed"><option value="">เท่าเดิม</option>${[0.9, 1, 1.1, 1.2, 1.3, 1.4].map(s => h`<option value="${s}">${s}×</option>`)}</select></label></div><label class="f" style="margin-top:10px">ข้อความชวนซื้อตอนจบ<input id="r-closing" maxlength="30" placeholder="เหมือนเดิม"></label><div class="row" style="margin-top:10px"><button class="btn sm" data-act="remake">ทำใหม่</button><button class="btn sm del" data-act="delclip">ลบ</button></div></div></div>`);
 };
 act.cpcap = () => copy($('#cap').value);
@@ -235,7 +242,11 @@ act.delclip = async b => { if (sure(b)) { await api('DELETE', '/clips/' + cur.id
 let qr;
 function vSet() {
   const s = B.settings, inp = (k, n, ph = '') => h`<label class="f" style="margin-top:12px">${n}<input data-s="${k}" ${s[k]?.set !== undefined ? new Raw('type="password" autocomplete="off"') : ''} value="${s[k]?.set !== undefined ? '' : s[k]}" placeholder="${s[k]?.set ? 'บันทึกไว้แล้ว ' + s[k].hint : ph}"></label>`;
-  return h`<h1>ตั้งค่า</h1><section><h2>Gemini</h2><p class="m">ใช้เขียนบท เลือกช็อต อ่านภาพสินค้า ถอดเสียง และพากย์ สร้าง key ได้ที่ aistudio.google.com ค่าใช้จ่ายคิดตามบัญชี Google ของคุณ</p>${inp('gemini_key', 'API key')}<div class="g2">${inp('gemini_model', 'โมเดลเขียนบท')}${inp('gemini_tts_model', 'โมเดลเสียง')}</div>${B.ai ? h`<button class="btn sm" style="margin-top:12px" data-act="testai">ทดสอบการเชื่อมต่อ</button>` : ''}</section>
+  const pick = (k, n, o) => h`<label class="f" style="margin-top:12px">${n}<select data-s="${k}">${o.map(([v, t]) => h`<option value="${v}" ${v === s[k] ? 'selected' : ''}>${t}</option>`)}</select></label>`;
+  return h`<h1>ตั้งค่า</h1><section><h2>Claude</h2><p class="m">ใช้ Claude Code ที่ติดตั้งใน Mac เครื่องนี้ เขียนบท เลือกช็อต อ่านภาพสินค้า และแก้คลิปตามที่สั่ง ไม่ต้องใส่ API key ใช้โควตาของบัญชีที่ล็อกอินไว้ ภาพบางเฟรมและข้อมูลสินค้าจะถูกส่งไปที่ Anthropic</p>
+  <p role="status">${{ ready: 'พร้อมใช้', login: 'ติดตั้งแล้ว แต่ยังไม่ได้ล็อกอิน: เปิด Terminal พิมพ์ claude แล้วล็อกอิน จากนั้นกดบันทึกการตั้งค่า', missing: 'ยังไม่พบ Claude Code ในเครื่อง: ติดตั้งตามวิธีที่ code.claude.com/docs แล้วล็อกอิน จากนั้นกดบันทึกการตั้งค่า' }[B.claude]}</p>
+  <div class="g2">${pick('writer', 'ให้ใครเขียนบท', [['auto', 'Claude ก่อน ถ้าไม่มีใช้ Gemini'], ['claude', 'Claude เท่านั้น'], ['gemini', 'Gemini เท่านั้น']])}${pick('claude_model', 'รุ่นของ Claude', Object.entries(B.claude_models))}</div>${B.ai ? h`<button class="btn sm" style="margin-top:12px" data-act="testai">ทดสอบ ${aiName()}</button>` : ''}</section>
+  <section><h2>Gemini</h2><p class="m">ใช้ถอดเสียงและพากย์ และเขียนบทเมื่อไม่ได้ใช้ Claude สร้าง key ได้ที่ aistudio.google.com ค่าใช้จ่ายคิดตามบัญชี Google ของคุณ</p>${inp('gemini_key', 'API key')}<div class="g2">${inp('gemini_model', 'โมเดลเขียนบท')}${inp('gemini_tts_model', 'โมเดลเสียง')}</div></section>
   <section><h2>Shopee Affiliate</h2><p class="m">ใช้ดึงราคา ค่าคอม ยอดขาย และลิงก์ Affiliate ขอ App ID กับ Secret ได้ในเมนู Open API ของบัญชี Shopee Affiliate</p><div class="g2">${inp('shopee_app_id', 'App ID')}${inp('shopee_secret', 'Secret')}</div></section>
   <section><h2>ElevenLabs</h2><p class="m">ไม่บังคับ ใช้เมื่ออยากได้เสียงของตัวเองหรือเสียงจากคลัง ElevenLabs</p><div class="g2">${inp('eleven_key', 'API key')}${inp('eleven_voice', 'Voice ID')}</div></section>
   <section><h2>คำที่ไม่ให้ใช้ในคลิป</h2><label class="f">เพิ่มจากรายการในแอป คั่นด้วยจุลภาค<textarea rows="2" data-s="extra_banned">${s.extra_banned}</textarea></label></section>
@@ -246,7 +257,7 @@ function vSet() {
 }
 act.quit = async () => { const n = jobs.filter(j => j.status === 'running').length; await api('POST', '/quit'); B = null; $('#nav').innerHTML = ''; $('#view').innerHTML = h`<section class="empty"><h2>ปิดโปรแกรมแล้ว</h2><p>${n ? 'งานที่ค้างจะทำต่อเมื่อเปิดครั้งหน้า ' : ''}เปิดใหม่ได้จากไอคอนป้ายคลิป</p></section>` };
 act.saveset = async () => { const d = {}; $$('[data-s]').forEach(i => { if (i.type !== 'password' || i.value) d[i.dataset.s] = i.value }); Object.assign(B, await api('PUT', '/settings', d)); draw(); toast('บันทึกการตั้งค่าแล้ว') };
-act.testai = async b => { b.disabled = true; b.textContent = 'กำลังทดสอบ'; try { await api('POST', '/settings/test'); toast('Gemini พร้อมใช้') } finally { draw() } };
+act.testai = async b => { b.disabled = true; b.textContent = 'กำลังทดสอบ'; try { await api('POST', '/settings/test'); toast(aiName() + ' พร้อมใช้') } finally { draw() } };
 act.pair = async () => { qr = await api('POST', '/pair'); draw() };
 act.unpair = async b => { await api('DELETE', '/devices/' + b.dataset.id); B.devices = B.devices.filter(d => d.id !== b.dataset.id); draw() };
 

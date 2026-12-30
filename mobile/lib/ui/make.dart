@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -52,7 +51,9 @@ class MakePage extends StatelessWidget {
           _Step(value: c['count'], min: 1, max: c['voice'] == 'original' ? 1 : 8, step: 1, unit: 'คลิป', onChanged: (v) => app.set('count', v)),
         ]),
       ]),
-      Panel(title: 'สไตล์ตัดต่อ', children: [PresetRow(c, onPick: (x) { app.cfg.addAll(x); app.save(); })]),
+      Panel(title: 'สไตล์ตัดต่อ', children: [PresetRow(c, onPick: (x) { app.cfg.addAll(x); app.save(); }),
+        if (app.ai.ready && c['voice'] != 'original') Toggle('ให้ ${app.ai.name} ใส่ลูกเล่นรายฉาก', c['ai_fx'], (v) => app.set('ai_fx', v), hint: 'เลือกทรานซิชัน ซูม และสติกเกอร์ให้เข้ากับแต่ละประโยค'),
+      ]),
       Panel(children: [
         _Row('ลุค', themeName(c), () => _look(context)),
         _Row('เสียงพูด', voiceName(c), () => _voice(context)),
@@ -275,7 +276,7 @@ class _ProductState extends State<_Product> {
   Future<void> _scan() async {
     final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, imageQuality: 90);
     if (x == null) return;
-    final d = await app.ai.scan(await File(x.path).readAsBytes());
+    final d = await app.ai.scan(await app.pipe.small(x.path));
     app.useProduct(app.db.add('product', {'name': '', 'link': '', 'highlights': <String>[], ...d}..removeWhere((_, v) => v == null)));
     if (mounted) editProduct(context);
   }
@@ -444,7 +445,7 @@ Future<void> _voice(BuildContext context) => sheet(context, 'เสียงพ�
           _t('ใช้เสียงจาก'),
           _wrap([
             Choice('เสียงในเครื่อง', e == 'device', () => set(() => app.set('engine', 'device')), hint: 'ฟรี ไม่ใช้เน็ต'),
-            Choice('Gemini', e == 'gemini', () => set(() => app.set('engine', 'gemini')), hint: app.ai.ready ? 'เป็นธรรมชาติกว่า' : 'ใส่ key ในหน้าตั้งค่า'),
+            Choice('Gemini', e == 'gemini', () => set(() => app.set('engine', 'gemini')), hint: app.ai.gemini ? 'เป็นธรรมชาติกว่า' : 'ใส่ key ในหน้าตั้งค่า'),
             Choice('ElevenLabs', e == 'eleven', () => set(() => app.set('engine', 'eleven')), hint: app.settings['eleven_voice'] == '' ? 'ใส่ key ในหน้าตั้งค่า' : 'เสียงจากหน้าตั้งค่า'),
           ]),
           if (e == 'gemini') ...[

@@ -32,6 +32,22 @@ class FakeFF implements FF {
 }
 
 late J cfg, plan;
+// จำลองคำตอบของบริการ AI
+Map<String, String> sentTo = {};
+J sent = {};
+Object reply = {};
+String stop = 'end_turn';
+Future<(int, Uint8List, Map<String, String>)> fakeSend(String m, Uri u, Map<String, String> h, List<int>? b) async {
+  sentTo = {'url': '$u', ...h};
+  sent = jsonDecode(utf8.decode(b!)) as J;
+  final t = jsonEncode(reply), ev = [
+    {'type': 'message_start', 'message': {}}, {'type': 'content_block_start', 'index': 0, 'content_block': {'type': 'thinking', 'thinking': ''}}, {'type': 'ping'},
+    for (final x in ['ได้เลย ', t.substring(0, t.length ~/ 2), t.substring(t.length ~/ 2)]) {'type': 'content_block_delta', 'index': 1, 'delta': {'type': 'text_delta', 'text': x}},
+    {'type': 'message_delta', 'delta': {'stop_reason': stop}}, {'type': 'message_stop'},
+  ];
+  return (200, utf8.encode([for (final e in ev) 'event: ${e['type']}\ndata: ${jsonEncode(e)}\n\n'].join()), <String, String>{});
+}
+
 J ln(String text, int clip, double start, [Map more = const {}]) => {'text': text, 'clip': clip, 'start': start, 'label': '', 'number': 0, 'price': false, ...more};
 
 void main() {
@@ -42,7 +58,7 @@ void main() {
       await (FontLoader(f)..addFont(Future.value(ByteData.sublistView(File('assets/fonts/$x.ttf').readAsBytesSync())))).load();
     }
     final db = app.db = Store(Directory.systemTemp.createTempSync()), th = Thai.load('assets'), m = Media(FakeFF(), Directory(db.path('work')));
-    app.ai = Ai(Net(), () => app.settings);
+    app.ai = Ai(Net(fakeSend, Duration.zero), () => app.settings);
     app.pipe = Pipeline(db, m, Renderer(m, th, 'assets'), app.ai, app.host, () => app.settings, 'assets');
     J add(String f, int w, int h) => db.add('media', {'file': f, 'thumb': f, 'name': f, 'kind': 'video', 'duration': 12.0, 'w': w, 'h': h, 'audio': true, 'hdr': '', 'scores': [for (var i = 0; i < 24; i++) .5]});
     final a = add('a.mp4', 720, 1280), b = add('b.mp4', 1280, 720);
@@ -161,6 +177,69 @@ void main() {
     await done(t);
     expect([got['style']['sub_style'], got['lines'][0]['sfx']], ['box', 'ding']);
     await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('สั่ง AI ตัดต่อด้วย Claude แล้วย้อนกลับ', (t) async {
+    addTearDown(() => app.settings.addAll({'claude_key': '', 'writer': 'auto'}));
+    await open(t);
+    await tap(t, 'สั่ง AI');
+    expect(find.textContaining('ใส่ API key'), findsOneWidget);
+    app.settings['claude_key'] = 'k';
+    await open(t);
+    await tap(t, 'ฉาก');
+    await tap(t, 'สั่ง AI');
+    await t.enterText(find.byType(TextField).first, 'เร็วขึ้น ซูมตอนพูดราคา ตัดฉากที่ 3');
+    await shot(t, '8-ai');
+    reply = {
+      'say': 'ตัดฉากที่ 3 และซูมตอนพูดราคาแล้ว', 'headline': 'พาดหัวใหม่', 'theme': 'zzz', 'style': {'transition': 'mix', 'sub_size': 'xxl', 'music_vol': 9, 'speed': 5},
+      'lines': [{'from': 0, 'speed': 1.4, 'fx': 'boom'}, {'from': 1, 'trans': 'fade'}, {'from': 3, 'motion': 'punch', 'stickers': [{'k': 'shape', 'v': 'arrow', 'x': 7}, {'k': 'shape', 'v': 'cat'}]}, {'from': null, 'clip': 1, 'start': 99}, 5],
+    };
+    await tap(t, 'ให้ AI แก้');
+    for (var i = 0; i < 60 && find.textContaining('ตัดฉากที่ 3 และ').evaluate().isEmpty; i++) {
+      await t.runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    await shot(t, '9-ai-done');
+    final l = await done(t);
+    expect([l.length, l[0]['speed'], l[0]['fx'], l[1]['trans'], l[2]['motion'], l[2]['price'], l[3]['quiet'], l[3]['start']], [4, 1.5, null, 'fade', 'punch', true, true, 11.5]);
+    expect([l[2]['stickers'].length, l[2]['stickers'][0]['x'], got['headline'], got['theme'], got['style']], [1, .92, 'พาดหัวใหม่', 'tag', {'transition': 'mix', 'music_vol': 1.5}]);
+    // รูปแบบคำขอ
+    expect([sentTo['url'], sentTo['x-api-key'], sent['model'], sent['stream'], sent['fallbacks'], sent.containsKey('temperature')], ['https://api.anthropic.com/v1/messages', 'k', 'claude-opus-5-6', true, 'default', false]);
+    expect((sent['messages'][0]['content'] as List).where((x) => x['type'] == 'image').length, 12);
+    await t.tap(find.byTooltip('ย้อนกลับ'));
+    await t.pump();
+    expect([(await done(t)).length, got['headline']], [4, 'พัดลมพกพา ลมแรง']);
+    expect(got['lines'][2]['text'], 'น้ำหนักเบา พกใส่กระเป๋าได้');
+  });
+
+  test('เลือกตัวเขียนบท และคำตอบที่ใช้ไม่ได้', () async {
+    addTearDown(() => app.settings.addAll({'claude_key': '', 'gemini_key': '', 'writer': 'auto'}));
+    String who(String c, String g, String w) => (app.settings..addAll({'claude_key': c, 'gemini_key': g, 'writer': w})).isEmpty ? '' : app.ai.writer;
+    expect([who('', '', 'auto'), who('c', 'g', 'auto'), who('c', 'g', 'gemini'), who('', 'g', 'auto'), who('c', '', 'gemini')], ['', 'claude', 'gemini', 'gemini', '']);
+    app.settings['writer'] = 'auto';
+    for (final (s, word) in [('refusal', 'ไม่ตอบ'), ('max_tokens', 'ไม่ครบ')]) {
+      stop = s;
+      await expectLater(app.ai.ask(['x']), throwsA(isA<AppError>().having((e) => e.message, 'message', contains(word))));
+    }
+    stop = 'end_turn';
+    await expectLater(app.ai.transcribe([Uint8List(4)]), throwsA(isA<AppError>().having((e) => e.message, 'message', contains('Gemini'))));
+  });
+
+  test('AI แก้คลิปที่อัดเสียงแล้ว และค่าที่ให้ AI ใช้ตรงกับตัวตัดต่อ', () {
+    final p = {...plan, 'lines': [for (final (i, l) in (plan['lines'] as List).indexed) {...l as Map, 'take': i}]};
+    List<Object?> run(String v, List lines) => [for (final l in Ai.applyEdit(p, {'lines': lines}, v, [12, 12], recorded: true)['lines']) (l['take'], l['text'])];
+    final all = [for (final (i, l) in (plan['lines'] as List).indexed) (i, l['text'])];
+    expect(run('dub', [{'from': 1}, {'from': 0}]), all);
+    expect(run('read', [{'from': 3}, {'from': null, 'text': 'พูดใหม่', 'clip': 0}]), [(3, 'ราคาเริ่มต้น 199 บาท'), (null, '')]);
+    expect(run('original', [{'from': 2}, {'from': null, 'text': 'ใหม่'}]), [all[2]]);
+    expect(() => run('ai', [{'from': null, 'x': 1}, 5]), returnsNormally);
+    expect(styleOptions['transition'], unorderedEquals(transitions.keys));
+    expect(styleOptions['motion'], unorderedEquals(motionNames.keys));
+    expect(styleOptions['fx'], unorderedEquals(fxNames.keys));
+    expect(styleOptions['grade'], unorderedEquals(grades.keys));
+    expect(styleOptions['sub_style'], unorderedEquals(subNames.keys));
+    expect(styleOptions['music'], unorderedEquals(['auto', 'none', ...tracks.keys]));
+    expect([for (final k in styleOptions.keys) if (!defaults.containsKey(k)) k], isEmpty);
   });
 
   testWidgets('เลือกสไตล์ตัดต่อจากหน้าสร้าง', (t) async {
